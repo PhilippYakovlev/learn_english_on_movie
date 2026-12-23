@@ -15,22 +15,24 @@ import time
 import zipfile
 from contextlib import closing
 
-DECK_ID, MODEL_ID = 1766476800001, 1766476800002  # постоянные: Anki узнаёт колоду при повторном импорте
+DECK_ID, MODEL_ID = 1766476800001, 1766476800003  # постоянные: Anki узнаёт колоду при повторном импорте
 DECK = "Английский из фильмов"
-FIELDS = ["Word", "Transcription", "Phrase", "Translation", "Meanings", "PhraseRu", "Source"]
-FRONT = '<div class="word">{{Word}}</div><div class="dim">{{Transcription}}</div><div class="phrase">{{Phrase}}</div>'
+FIELDS = ["Word", "Transcription", "Phrase", "Translation", "Meanings", "PhraseRu", "Source", "Image", "Audio"]
+FRONT = ('<div class="word">{{Word}}</div><div class="dim">{{Transcription}}</div>'
+         '<div class="phrase">{{Phrase}}</div>{{Audio}}<div>{{Image}}</div>')
 BACK = ('{{FrontSide}}<hr id="answer"><div class="tr">{{Translation}}</div><div>{{Meanings}}</div>'
         '<div class="phrase">{{PhraseRu}}</div><div class="dim">{{Source}}</div>')
 CSS = (".card{font-family:arial;font-size:20px;text-align:center}.word{font-size:32px;font-weight:bold}"
-       ".tr{font-size:26px;font-weight:bold}.phrase{margin-top:16px}.dim{opacity:.6;font-size:16px;margin-top:6px}")
+       ".tr{font-size:26px;font-weight:bold}.phrase{margin-top:16px}.card img{max-width:100%;max-height:45vh;border-radius:8px;margin-top:14px}.dim{opacity:.6;font-size:16px;margin-top:6px}")
 
 
 class Words:
-    COLUMNS = ("word", "form", "ipa", "translation", "meanings", "phrase", "phrase_ru", "source")
+    COLUMNS = ("word", "form", "ipa", "translation", "meanings", "phrase", "phrase_ru", "source", "image", "audio")
 
     def __init__(self, path):
         self.path = path
-        path.parent.mkdir(exist_ok=True)
+        self.media = path.parent / "media"
+        self.media.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS words (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,  -- номер удалённого слова не достаётся новому: по нему Anki отличает карточки
@@ -38,8 +40,15 @@ class Words:
                 form TEXT NOT NULL,                        -- как в фильме
                 ipa TEXT NOT NULL, translation TEXT NOT NULL, meanings TEXT NOT NULL,
                 phrase TEXT NOT NULL, phrase_ru TEXT NOT NULL, source TEXT NOT NULL,
+                image TEXT NOT NULL DEFAULT '', audio TEXT NOT NULL DEFAULT '',  -- файлы в папке media
                 clicks INTEGER NOT NULL DEFAULT 1,
-                added INTEGER NOT NULL)""")
+                added INTEGER NOT NULL,
+                anki INTEGER NOT NULL DEFAULT 0)           -- 1: слово уже передано в Anki
+                """)
+            have = [c["name"] for c in db.execute("PRAGMA table_info(words)")]
+            for name, kind in (("anki", "INTEGER NOT NULL DEFAULT 0"), ("image", "TEXT NOT NULL DEFAULT ''"), ("audio", "TEXT NOT NULL DEFAULT ''")):
+                if name not in have:
+                    db.execute(f"ALTER TABLE words ADD COLUMN {name} {kind}")
 
     def connect(self):
         db = sqlite3.connect(str(self.path), timeout=10)
@@ -52,20 +61,27 @@ class Words:
         if not row[0] or not row[3]:
             raise ValueError("Нет слова или перевода")
         with closing(self.connect()) as db, db:
-            db.execute(f"""INSERT INTO words ({",".join(self.COLUMNS)}, added) VALUES (?,?,?,?,?,?,?,?,?)
+            db.execute(f"""INSERT INTO words ({",".join(self.COLUMNS)}, added) VALUES ({",".join("?" * (len(self.COLUMNS) + 1))})
                 ON CONFLICT(word) DO UPDATE SET clicks = clicks + 1""", row + [int(time.time())])
             return dict(db.execute("SELECT id, word, clicks FROM words WHERE word = ?", row[:1]).fetchone())
 
-    def remove(self, word_id):
+    def has(self, word):
+        with closing(self.connect()) as db:
+            return db.execute("SELECT 1 FROM words WHERE word = ?", (word,)).fetchone() is not None
+
+    def not_in_anki(self):
+        return [w for w in self.all() if not w["anki"]]
+
+    def mark_in_anki(self, ids):
         with closing(self.connect()) as db, db:
-            db.execute("DELETE FROM words WHERE id = ?", (int(word_id),))
+            db.executemany("UPDATE words SET anki = 1 WHERE id = ?", [(int(i),) for i in ids])
 
     def all(self):
         with closing(self.connect()) as db:
             return [dict(r) for r in db.execute("SELECT * FROM words ORDER BY id DESC")]
 
-    def apkg(self):
-        return build_apkg(sorted(self.all(), key=lambda w: w["id"]))
+    def apkg(self, ids=None):
+        return build_apkg(sorted((w for w in self.all() if ids is None or w["id"] in ids), key=lambda w: w["id"]), self.media)
 
 
 def note_fields(w):
@@ -77,10 +93,11 @@ def note_fields(w):
     m = re.search(rf"(?<!\w){form}(?!\w)", phrase, re.I) if form else None
     marked = text(phrase) if not m else f"{text(phrase[:m.start()])}<b>{text(m[0])}</b>{text(phrase[m.end():])}"
     ipa = f"[{w['ipa']}]" if w["ipa"] else ""
-    return [text(w["word"]), text(ipa), marked, text(w["translation"]), text(w["meanings"]), text(w["phrase_ru"]), text(w["source"])]
+    return [text(w["word"]), text(ipa), marked, text(w["translation"]), text(w["meanings"]), text(w["phrase_ru"]), text(w["source"]),
+            f'<img src="{w["image"]}">' if w["image"] else "", f'[sound:{w["audio"]}]' if w["audio"] else ""]
 
 
-def build_apkg(words):
+def build_apkg(words, media):
     now = int(time.time())
     fd, path = tempfile.mkstemp(suffix=".anki2")
     os.close(fd)
@@ -121,7 +138,10 @@ def build_apkg(words):
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(path, "collection.anki2")
-            z.writestr("media", "{}")
+            files = [f for w in words for f in (w["image"], w["audio"]) if f and (media / f).is_file()]
+            for n, name in enumerate(files):
+                z.write(media / name, str(n), zipfile.ZIP_STORED)
+            z.writestr("media", json.dumps({str(n): name for n, name in enumerate(files)}))
         return out.getvalue()
     finally:
         os.unlink(path)

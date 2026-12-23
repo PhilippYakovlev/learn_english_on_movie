@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from anki_link import Anki
 from words import Words
 
 HERE = Path(__file__).resolve().parent
@@ -334,6 +335,25 @@ def subtitles(item):
     return en
 
 
+def clip(item, start, end, at):
+    """Кадр и английский звук реплики для карточки. Без них карточка тоже годится, поэтому ошибки не мешают."""
+    start, end = max(0.0, start - 0.2), min(end + 0.3, start + 20)
+    name = "movie-" + hashlib.sha1(f"{item['id']}|{start:.2f}|{at:.1f}".encode()).hexdigest()[:16]
+    base = [tool("ffmpeg"), "-v", "error", "-nostdin", "-y"]
+    source, made = str(item["path"]), {"image": "", "audio": ""}
+    jobs_ = {"image": (name + ".jpg", ["-ss", f"{at:.3f}", "-i", source, "-map", f"0:{item['video']['index']}", "-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "4"])}
+    if item["audio"]:
+        jobs_["audio"] = (name + ".mp3", ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", source, "-map", f"0:{item['audio']['index']}", "-ac", "1", "-b:a", "96k"])
+    for kind, (file, args) in jobs_.items():
+        out = words.media / file
+        try:
+            subprocess.run(base + args + ["-map_metadata", "-1", str(out)], capture_output=True, check=True, timeout=20)
+            made[kind] = file if out.stat().st_size else ""
+        except (OSError, subprocess.SubprocessError):
+            out.unlink(missing_ok=True)
+    return made
+
+
 # ---------- перевод ----------
 
 class Dictionary:
@@ -498,9 +518,21 @@ class Handler(BaseHTTPRequestHandler):
         try:
             data = json.loads(body)
             if self.path == "/api/words":
-                return self.send(words.add(data))
-            if self.path == "/api/words/remove":
-                words.remove(data["id"])
+                item = library.get(data.get("video", ""))
+                media = {"image": "", "audio": ""}  # имена файлов задаёт только сервер
+                if item and not words.has(str(data.get("word", "")).strip()):
+                    media = clip(item, float(data["start"]), float(data["end"]), float(data["at"]))
+                return self.send(words.add({**data, **media}))
+            if self.path == "/api/anki/poll":
+                return self.send(anki.poll(data["due"], words.not_in_anki()))
+            if self.path == "/api/anki/done":
+                words.mark_in_anki(data["ids"])
+                return self.send({"ok": True})
+            if self.path == "/api/anki/connect":
+                anki.install()
+                return self.send(anki.status())
+            if self.path == "/api/anki/review":
+                anki.start_review()
                 return self.send({"ok": True})
             if self.path != "/api/folder":
                 return self.send({"error": "Не найдено"}, code=404)
@@ -534,7 +566,10 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/words":
                 return self.send(words.all())
             if url.path == "/words.apkg":
-                return self.send(words.apkg(), "application/octet-stream", name="words.apkg")
+                ids = {int(i) for i in q["ids"].split(",")} if "ids" in q else None
+                return self.send(words.apkg(ids), "application/octet-stream", name="words.apkg")
+            if url.path == "/api/anki":
+                return self.send({**anki.status(), "words": len(words.all())})
             if url.path == "/api/translate":
                 return self.send(translate(q["text"][:200], q.get("line", "")[:500], q.get("ru", "")[:500]))
             item = library.get(q.get("id", ""))
@@ -542,6 +577,8 @@ class Handler(BaseHTTPRequestHandler):
                 scan()
                 item = library.get(q.get("id", ""))
             if item and url.path == "/api/prepare":
+                if q.get("anki") and anki.status()["connected"] and not anki.status()["running"]:
+                    anki.launch(front=False)
                 return self.send({"state": start_prepare(item)})
             if item and url.path == "/api/title":
                 return self.send({"title": item["title"]})
@@ -621,6 +658,7 @@ if __name__ == "__main__":
             p.unlink()
         dictionary = Dictionary()
         words = Words(WORDS_DB)
+        anki = Anki(PORT)
         print(f"Плеер работает: {address}\nЧтобы остановить, закройте это окно.", flush=True)
     if show:
         webbrowser.open(address)

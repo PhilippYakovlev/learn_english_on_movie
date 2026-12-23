@@ -14,9 +14,10 @@
 | Drag across several words | Translates the whole expression, for example "gave up" |
 | Press Space | Pauses and shows the whole phrase in Russian |
 | Miss a word and pause late | Shows the previous line too, and its words are clickable |
-| Click **Мои слова**, then **Скачать для Anki** | Downloads your saved words as an Anki deck (`.apkg`) |
+| Keep Anki open | Adds every clicked word to Anki automatically, with a video frame and the audio of the phrase |
+| Start a new episode | Offers a short optional review of your Anki cards first |
 
-Every translated word is saved with the phrase it came from, the Russian line and the episode name. Clicking a word again does not create a duplicate. If you clicked by mistake, press **убрать** on the card.
+Every translated word is saved with the phrase it came from, the Russian line and the episode name. Clicking a word again does not create a duplicate. A word that is already in your Anki collection is not added twice.
 
 The interface is in Russian, and translation works from English to Russian only.
 
@@ -59,11 +60,19 @@ The repository contains no films or subtitles. Use your own files.
 
 ### How do I turn movie subtitles into Anki flashcards?
 
-Click unknown words while you watch. Then open **Мои слова**, press **Скачать для Anki**, and open the downloaded `words.apkg` file in Anki. The front of each card has the English word and the phrase from the film with that word in bold. The back has the translation, other meanings, the Russian phrase and the episode name. Import into the Anki app itself has not been tested yet.
+Connect Anki once, then just click unknown words while you watch:
+
+1. Install [Anki](https://apps.ankiweb.net) and open it once.
+2. In the player, open **Мои слова** and press **Подключить Anki**. This puts a small add-on from the `anki_addon` folder into Anki.
+3. Restart Anki.
+
+While Anki is open, new words appear in the deck «Английский из фильмов» within a few seconds. Words clicked while Anki is closed are added the next time it opens. The front of each card has the English word, the phrase with that word in bold, the original audio of the phrase and a frame from the video. The back has the translation, other meanings, the Russian phrase and the episode name.
+
+Without the add-on, press **Скачать для Anki** and open the downloaded `words.apkg` file in Anki. Tested with Anki 26.11 on macOS.
 
 ### Where are my words stored?
 
-In an SQLite database on your computer: `data/words.db`, table `words`. You can read it with any SQLite tool. It is not uploaded anywhere.
+In an SQLite database on your computer: `data/words.db`, table `words`. Frames and audio clips are in `data/media`. The player does not upload them anywhere. If you use AnkiWeb sync, Anki syncs the cards like any others.
 
 ### Does it work offline?
 
@@ -83,6 +92,7 @@ No. It makes a temporary copy with English audio in the `cache` folder and keeps
 |---|---|
 | `server.py` | Local web server: finds videos, reads subtitles with ffmpeg, translates words |
 | `words.py` | SQLite word list and Anki deck export |
+| `anki_link.py`, `anki_addon/` | Connection to Anki and the Anki add-on |
 | `player.html` | The player page |
 | `start.command`, `start.bat` | Launchers |
 
