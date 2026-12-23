@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Слова в кино</title>
+<style>
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0c0e; color: #eceae4; font: 16px/1.45 -apple-system, "Helvetica Neue", sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #f0c36a; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  #list { max-width: 760px; margin: 0 auto; padding: 9vh 24px; }
+  #list h1 { font-size: 30px; font-weight: 650; margin: 0 0 6px; }
+  #list p { color: #9b9a95; margin: 0 0 28px; }
+  #list button { display: flex; justify-content: space-between; width: 100%; padding: 15px 4px; text-align: left; border-bottom: 1px solid #24262a; font-size: 18px; }
+  #list button:hover { color: #f0c36a; }
+  #list button.off { color: #77766f; cursor: default; }
+  #where { display: flex; gap: 14px; align-items: baseline; margin-bottom: 18px; }
+  #where span { color: #9b9a95; overflow-wrap: anywhere; flex: 1; }
+  #list #where button, #list .act { width: auto; display: inline-block; font-size: 16px; padding: 9px 16px; border: 1px solid #4a4c52; border-radius: 9px; white-space: nowrap; }
+  #list .act.go { background: #f0c36a; border-color: #f0c36a; color: #16130c; font-weight: 600; }
+  #pick form { display: flex; gap: 10px; margin-bottom: 14px; }
+  #pick form input { flex: 1; min-width: 0; font: inherit; color: inherit; background: #17181b; border: 1px solid #4a4c52; border-radius: 9px; padding: 9px 13px; }
+  #words .word { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 13px 4px; border-bottom: 1px solid #24262a; }
+  #words .word b { font-size: 18px; } #words .word b + span { color: #f0c36a; margin-left: 10px; }
+  #words .word small { grid-column: 1; white-space: pre-line; }
+  #words .word button { grid-row: 1; grid-column: 2; width: auto; border: 0; padding: 0 6px; color: #9b9a95; font-size: 15px; }
+  #words .top { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; } #list a.act { color: inherit; text-decoration: none; } #list a.act.go { color: #16130c; }
+  #places { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  #dirs { max-height: 44vh; overflow: auto; border-top: 1px solid #24262a; margin-bottom: 16px; }
+  #dirs button { font-size: 16px; padding: 10px 4px; justify-content: flex-start; }
+  #dirs .file { color: #9b9a95; padding: 9px 4px; overflow-wrap: anywhere; }
+  #err { color: #ff9b8a; min-height: 1.5em; }
+  code { background: #1d1f23; padding: 2px 7px; border-radius: 5px; }
+  #list small { color: #9b9a95; font-size: 14px; }
+
+  #player { position: fixed; inset: 0; background: #000; overflow: hidden; }
+  #player.idle { cursor: none; }
+  video { width: 100%; height: 100%; display: block; }
+  #subs { position: absolute; left: 0; right: 0; bottom: calc(48px + clamp(40px, 5.6vw, 100px)); text-align: center; padding: 0 5%; pointer-events: none; user-select: none; -webkit-user-select: none; }
+  #subs div { text-shadow: 0 0 4px #000, 0 2px 5px #000, 0 0 14px #000; }
+  #now { font-size: clamp(22px, 3.3vw, 54px); line-height: 1.32; font-weight: 550; }
+  #before { font-size: clamp(16px, 2.2vw, 36px); opacity: .62; margin-bottom: .5em; }
+  #subs #ru { position: absolute; top: 100%; left: 5%; right: 5%; margin-top: .25em; font-size: clamp(16px, 2.05vw, 36px); line-height: 1.25; color: #f0c36a; white-space: pre-line; }
+  .w { pointer-events: auto; cursor: pointer; border-radius: 5px; padding: .04em .06em; margin: 0 -.06em; }
+  .w:hover { background: rgba(240,195,106,.32); }
+  .w.on { background: #f0c36a; color: #16130c; text-shadow: none; }
+
+  #card { position: absolute; width: min(440px, 92vw); max-height: 62vh; overflow: auto; padding: 16px 20px 17px; background: #1a1c20; border-radius: 14px; box-shadow: 0 12px 44px rgba(0,0,0,.65); font-size: 17px; }
+  #card .head { color: #a9a8a2; }
+  #card .saved { font-size: 14px; color: #9fcf9a; min-height: 1.4em; }
+  #card .saved button { color: #a9a8a2; text-decoration: underline; padding: 0; }
+  #card .main { font-size: 29px; line-height: 1.2; font-weight: 650; color: #f0c36a; margin: 3px 0 8px; }
+  #card .row { margin: 3px 0; }
+  #card .row i { font-style: normal; color: #a9a8a2; margin-right: 6px; }
+  #card .line { margin-top: 12px; padding-top: 11px; border-top: 1px solid #33363c; white-space: pre-line; }
+  #card .line span { display: block; font-size: 13px; color: #a9a8a2; }
+  #card mark { background: none; color: #f0c36a; font-weight: 650; }
+
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 16px; padding: 30px 22px 13px; background: linear-gradient(transparent, rgba(0,0,0,.85)); transition: opacity .2s; font-variant-numeric: tabular-nums; font-size: 15px; }
+  #bar input { flex: 1; accent-color: #f0c36a; }
+  #vol { max-width: 90px; }
+  .idle #bar, .idle #top { opacity: 0; pointer-events: none; }
+  #top { position: absolute; top: 0; left: 0; right: 0; padding: 14px 22px 30px; background: linear-gradient(rgba(0,0,0,.75), transparent); transition: opacity .2s; display: flex; gap: 18px; justify-content: space-between; font-size: 15px; }
+  #keys { color: #b5b4ae; }
+  #msg { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 20px; padding: 10%; }
+</style>
+
+<main id="list"><h1>Что смотрим?</h1><p>Звук и субтитры на английском. Пауза показывает перевод фразы, клик по слову переводит слово.</p>
+  <div id="where" hidden><span id="folder"></span><button id="mywords">Мои слова</button><button id="change">Другая папка</button></div>
+  <div id="items">Ищу видео…</div>
+  <div id="words" hidden><div class="top"><a class="act go" id="anki" href="/words.apkg" download="words.apkg">Скачать для Anki</a><button class="act" id="closewords">К списку видео</button></div><p id="wordsinfo"></p><div id="wordlist"></div></div>
+  <div id="pick" hidden>
+    <form id="go"><input id="path" aria-label="Путь к папке" spellcheck="false" autocomplete="off"><button class="act">Перейти</button></form>
+    <div id="places"></div><div id="dirs"></div>
+    <button class="act go" id="choose">Выбрать эту папку</button> <button class="act" id="cancel">Отмена</button>
+    <p id="err" role="alert"></p>
+  </div></main>
+
+<section id="player" class="idle" hidden>
+  <video id="v" playsinline></video>
+  <div id="msg" hidden></div>
+  <div id="subs"><div id="before"></div><div id="now"></div><div id="ru" lang="ru"></div></div>
+  <div id="top"><button id="back">← Все серии</button><span id="keys">Пробел: пауза и перевод фразы · ← →: 5 секунд · ↑: повторить реплику · F: на весь экран</span></div>
+  <div id="bar"><button id="play" aria-label="Пуск или пауза">▶</button><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Перемотка"><span id="left"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Громкость"><button id="full" aria-label="На весь экран">⛶</button></div>
+  <div id="card" hidden></div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id), v = $('v'), P = $('player');
+const POS = { noun: 'сущ.', verb: 'глаг.', adjective: 'прил.', adverb: 'нареч.', pronoun: 'мест.', preposition: 'предл.', conjunction: 'союз', interjection: 'межд.', phrase: 'фраза', abbreviation: 'сокр.' };
+let id = '', heading = '', cues = [], shown = '', drag = null, asked = 0, phraseOn = false, phraseN = 0, idleTimer, session = 0;
+
+const get = async (u, o) => { const r = await fetch(u, o).catch(() => { throw Error('Плеер остановлен. Запустите его ещё раз, затем обновите страницу.'); }), j = await r.json(); if (!r.ok) throw Error(j.error); return j; };
+const clock = s => { s = Math.max(0, s | 0); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0; return (h ? h + ':' + String(m).padStart(2, 0) : m) + ':' + String(s % 60).padStart(2, 0); };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const titles = {};
+const saved = i => +(localStorage.getItem('pos:' + i) || 0);
+
+async function showList() {
+  session++; hideCard(); v.pause(); v.removeAttribute('src'); v.load(); id = '';
+  if (document.fullscreenElement) document.exitFullscreen();
+  P.hidden = true; $('list').hidden = false;
+  await loadList();
+}
+async function loadList() {
+  const box = $('items'); $('pick').hidden = $('words').hidden = true; box.hidden = false; box.textContent = 'Ищу видео…';
+  let lib;
+  try { lib = await get('/api/library'); } catch (e) { box.textContent = e.message; return; }
+  $('where').hidden = !lib.folder; $('folder').textContent = lib.folder;
+  if (!lib.ffmpeg) {
+    box.textContent = 'Нужна бесплатная программа ffmpeg, без неё плеер не прочитает видео. ';
+    const mac = /Mac/.test(navigator.platform), win = /Win/.test(navigator.platform);
+    box.append(el('br'), 'Установите её в терминале: ', el('code', '', mac ? 'brew install ffmpeg python' : win ? 'winget install ffmpeg' : 'sudo apt install ffmpeg'), el('br'), 'Затем запустите плеер заново.');
+    return;
+  }
+  if (!lib.folder) return browse('');
+  box.textContent = lib.items.length ? '' : lib.limit ? '' : 'В этой папке нет видео MP4, MKV, M4V или MOV.';
+  for (const i of lib.items) {
+    const b = el('button'); b.append(el('span', '', i.title));
+    if (!i.subs) { b.className = 'off'; b.disabled = true; b.append(el('small', '', 'нет английских субтитров')); }
+    else if (saved(i.id) > 5) b.append(el('small', '', 'остановились на ' + clock(saved(i.id))));
+    titles[i.id] = i.title; b.onclick = () => { location.hash = i.id; }; box.append(b);
+  }
+  if (lib.limit) box.append(el('p', '', 'Папка очень большая, показаны не все видео. Выберите папку поменьше.'));
+}
+
+// Мои слова
+async function showWords() {
+  let all; try { all = await get('/api/words'); } catch (e) { all = null; $('wordsinfo').textContent = e.message; }
+  $('items').hidden = $('where').hidden = $('pick').hidden = true; $('words').hidden = false; $('wordlist').textContent = '';
+  $('anki').hidden = !all?.length; if (!all) return;
+  $('wordsinfo').textContent = all.length ? 'Слов: ' + all.length + '. Откройте скачанный файл, и Anki добавит карточки. Повторный импорт не создаёт дублей.' : 'Пока пусто. Нажмите на слово в фильме, и оно появится здесь.';
+  for (const w of all) {
+    const row = el('div', 'word'), head = el('div'), x = el('button', '', 'Удалить');
+    head.append(el('b', '', w.word), el('span', '', w.translation));
+    x.onclick = async () => { try { await post('/api/words/remove', { id: w.id }); showWords(); } catch (e) { $('wordsinfo').textContent = e.message; } };
+    row.append(head, x, el('small', '', w.phrase.replace(/\n(?!-)/g, ' ')), el('small', '', w.source)); $('wordlist').append(row);
+  }
+}
+$('mywords').onclick = showWords; $('closewords').onclick = loadList;
+
+// Выбор папки
+let here = '', browseN = 0;
+async function browse(path) {
+  $('items').hidden = $('where').hidden = $('words').hidden = true; $('pick').hidden = false; $('err').textContent = '';
+  const mine = ++browseN;
+  $('dirs').style.opacity = .45; $('choose').disabled = true;
+  try {
+    const d = await get('/api/browse?' + new URLSearchParams({ path }));
+    if (mine !== browseN) return;
+    here = d.path; $('path').value = here;
+    const row = (name, to) => { const b = el('button', '', name); b.onclick = e => { if (e.detail < 2) browse(to); }; return b; }; // второй щелчок двойного клика не должен открыть чужую папку
+    $('places').replaceChildren(...d.places.map(p => { const b = row(p.name, p.path); b.className = 'act'; return b; }));
+    $('dirs').replaceChildren(...(d.parent ? [row('↑ На уровень выше', d.parent)] : []), ...d.dirs.map(x => row('📁 ' + x.name, x.path)));
+    $('dirs').scrollTop = 0;
+    for (const name of d.videos) $('dirs').append(el('div', 'file', '🎬 ' + name));
+    if (!d.dirs.length && !d.videos.length) $('dirs').append(el('div', 'file', 'Здесь нет ни папок, ни видео'));
+    $('choose').textContent = 'Выбрать папку «' + (here.split(/[\\/]/).filter(Boolean).pop() || here) + '»';
+  } catch (e) { if (mine === browseN) $('err').textContent = e.message; }
+  if (mine === browseN) { $('dirs').style.opacity = 1; $('choose').disabled = false; }
+}
+$('go').onsubmit = e => { e.preventDefault(); browse($('path').value.trim()); };
+$('change').onclick = () => browse(''); $('cancel').onclick = loadList;
+$('choose').onclick = async () => {
+  try {
+    await get('/api/folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: here }) });
+    loadList();
+  } catch (e) { $('err').textContent = e.message; }
+};
+
+async function open(newId) {
+  const mine = ++session;
+  id = newId; cues = []; shown = ''; $('now').textContent = $('before').textContent = '';
+  $('list').hidden = true; P.hidden = false; say('Готовлю серию, это несколько секунд…');
+  try {
+    const subs = get('/api/subs?id=' + id); subs.catch(() => {});
+    for (;;) {
+      const { state } = await get('/api/prepare?id=' + id);
+      if (mine !== session) return;
+      if (state === 'готово') break;
+      if (state !== 'работает') throw Error(state);
+      await new Promise(r => setTimeout(r, 500));
+    }
+    const loaded = await subs;
+    heading = titles[newId] || (await get('/api/title?id=' + newId)).title;
+    if (mine !== session) return;
+    cues = loaded; v.src = '/video?id=' + id; v.currentTime = saved(id); say('');
+    v.play().catch(() => {}); wake();
+  } catch (e) { if (mine === session) say(e.message); }
+}
+const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
+v.onerror = () => { if (v.getAttribute('src')) say('Chrome не смог открыть это видео.'); };
+
+// Последняя реплика, которая началась к моменту t
+function lastCue(t) { let a = 0, b = cues.length; while (a < b) { const m = (a + b) >> 1; cues[m].s <= t + .02 ? a = m + 1 : b = m; } return a - 1; }
+
+function draw() {
+  const t = v.currentTime, i = lastCue(t);
+  // На паузе реплика не исчезает, а над ней видна предыдущая: нажать стоп часто успеваешь уже после нужного слова
+  const live = i >= 0 && (t <= cues[i].e || v.paused) ? i : -1;
+  const prev = v.paused && live > 0 && cues[live].s - cues[live - 1].e < 6 ? live - 1 : -1;
+  const key = live + '/' + prev;
+  if (key === shown) return;
+  shown = key; hideCard(); fill($('now'), live); fill($('before'), prev);
+  phrase(phraseOn ? live : -1);
+}
+
+// Перевод всей фразы на паузе: из русских субтитров, а если их нет, из Переводчика
+async function phrase(i) {
+  const mine = ++phraseN, box = $('ru'), cue = cues[i];
+  box.textContent = cue ? cue.ru || '…' : '';
+  if (!cue || cue.ru) return;
+  let text;
+  try { text = (await get('/api/phrase?' + new URLSearchParams({ text: cue.t }))).text; } catch (e) { text = 'Нет перевода: проверьте интернет'; }
+  if (mine === phraseN) box.textContent = text;
+}
+function fill(box, i) {
+  box.textContent = ''; if (i < 0) return;
+  cues[i].t.split(/([A-Za-z0-9À-ÿ]+(?:['’\-][A-Za-zÀ-ÿ]+)*['’]?)/).forEach((s, n) => {
+    if (n % 2) { const w = el('span', 'w', s); w.dataset.cue = i; box.append(w); }
+    else s.split('\n').forEach((x, k) => { if (k) box.append(el('br')); box.append(x); });
+  });
+}
+
+// Клик по слову или протяжка по нескольким словам
+const words = c => [...document.querySelectorAll(`.w[data-cue="${c}"]`)];
+function mark(a, b) {
+  document.querySelectorAll('.w.on').forEach(w => w.classList.remove('on'));
+  const all = words(a.dataset.cue), [x, y] = [all.indexOf(a), all.indexOf(b)].sort((p, q) => p - q);
+  return all.slice(x, y + 1).map(w => (w.classList.add('on'), w));
+}
+$('subs').addEventListener('pointerdown', e => {
+  let w = e.target.closest('.w'); if (!w || e.button) return;
+  e.preventDefault();
+  if (!v.paused) {
+    const c = w.dataset.cue, n = words(c).indexOf(w);
+    v.pause(); draw(); w = words(c)[n]; if (!w) return;
+  }
+  hideCard(); drag = { from: w, picked: mark(w, w) };
+});
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  const w = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.w');
+  if (w && w.dataset.cue === drag.from.dataset.cue) drag.picked = mark(drag.from, w);
+});
+addEventListener('pointerup', () => { if (!drag) return; const p = drag.picked; drag = null; lookup(p); });
+
+async function lookup(picked) {
+  const cue = cues[picked[0].dataset.cue], mine = ++asked;
+  let text = picked.map(w => w.textContent).join(' ').replace(/’/g, "'");
+  // Заглавная буква в начале предложения не делает слово именем
+  const before = picked[0].previousSibling?.textContent ?? '';
+  if (!/^I\b/.test(text) && (!picked[0].previousSibling || picked[0].previousSibling.nodeName === 'BR' || /[.!?\-–—"“♪]\s*$/.test(before))) text = text[0].toLowerCase() + text.slice(1);
+  const card = $('card'); card.textContent = ''; card.append(el('div', 'head', text), el('div', 'main', '…'));
+  addRu(card, cue.ru, []); place(picked);
+  try {
+    const r = await get('/api/translate?' + new URLSearchParams({ text, line: cue.t, ru: cue.ru }));
+    const saving = save(r, cue); // сохраняем, даже если карточку уже закрыли
+    if (mine !== asked || card.hidden) return;
+    card.textContent = '';
+    card.append(el('div', 'head', [r.text, r.base && '← ' + r.base, r.ipa && '[' + r.ipa + ']'].filter(Boolean).join('  ')), el('div', 'main', r.main));
+    if (r.other) card.append(el('div', 'row', 'также: ' + r.other));
+    for (const d of r.dict.slice(0, 3)) { const row = el('div', 'row'); row.append(el('i', '', POS[d.pos] || d.pos), d.terms.join(', ')); card.append(row); }
+    addRu(card, cue.ru, r.marked);
+    showSaved(card, saving);
+    if (r.literal) { const l = el('div', 'line'); l.append(el('span', '', 'Дословно'), r.literal); card.append(l); }
+  } catch (e) {
+    if (mine !== asked || card.hidden) return;
+    card.querySelector('.main').textContent = 'Нет перевода: проверьте интернет';
+  }
+  place(picked);
+}
+// Каждое переведённое слово сразу попадает в базу для Anki
+const post = (u, data) => get(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+const save = (r, cue) => post('/api/words', { word: r.base || r.text, form: r.text, ipa: r.base ? '' : r.ipa, translation: r.main,
+  meanings: r.dict.slice(0, 3).map(d => (POS[d.pos] || d.pos) + ' ' + d.terms.join(', ')).join('\n'), phrase: cue.t, phrase_ru: cue.ru || r.literal, source: heading })
+  .catch(e => ({ error: e.message }));
+async function showSaved(card, saving) {
+  const row = el('div', 'saved'); card.firstChild.after(row);
+  const w = await saving;
+  if (w.error) { row.textContent = 'Не сохранилось: ' + w.error; return; }
+  const undo = el('button', '', 'убрать');
+  undo.onclick = async () => { try { await post('/api/words/remove', { id: w.id }); row.textContent = 'Убрано из словаря'; } catch (e) { row.textContent = e.message; } };
+  row.append('✓ В словаре · ', undo);
+}
+function addRu(card, ru, marked) {
+  if (!ru) return;
+  const l = el('div', 'line'); l.append(el('span', '', 'В русских субтитрах'));
+  ru.split(/([А-Яа-яЁё]+)/).forEach(s => l.append(marked.includes(s) ? el('mark', '', s) : s));
+  card.append(l);
+}
+function place(picked) {
+  const c = $('card'); c.hidden = false;
+  const a = picked[0].getBoundingClientRect(), b = picked.at(-1).getBoundingClientRect(), r = c.getBoundingClientRect();
+  const top = Math.min(a.top, $('subs').getBoundingClientRect().top);
+  c.style.left = Math.max(12, Math.min(innerWidth - r.width - 12, (Math.min(a.left, b.left) + Math.max(a.right, b.right) - r.width) / 2)) + 'px';
+  c.style.top = Math.max(12, top - r.height - 14) + 'px';
+}
+function hideCard() { asked++; $('card').hidden = true; document.querySelectorAll('.w.on').forEach(w => w.classList.remove('on')); }
+
+// Управление
+const toggle = () => { if (!v.src) return; if (v.paused) { hideCard(); v.play().catch(() => {}); } else { v.pause(); phraseOn = true; shown = ''; draw(); } };
+const jump = t => { hideCard(); v.currentTime = Math.max(0, t); };
+const full = () => document.fullscreenElement ? document.exitFullscreen() : P.requestFullscreen();
+v.onclick = () => $('card').hidden ? toggle() : hideCard();
+v.ondblclick = full; $('play').onclick = toggle; $('full').onclick = full; $('back').onclick = () => { location.hash = ''; };
+$('seek').oninput = e => jump(+e.target.value);
+$('vol').oninput = e => { v.volume = +e.target.value; localStorage.setItem('vol', v.volume); };
+v.volume = +(localStorage.getItem('vol') ?? 1); $('vol').value = v.volume;
+addEventListener('keydown', e => {
+  if (P.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  const act = {
+    Space: toggle, KeyF: full, Escape: hideCard,
+    ArrowLeft: () => jump(v.currentTime - 5), ArrowRight: () => jump(v.currentTime + 5),
+    ArrowUp: () => { const i = lastCue(v.currentTime); if (i >= 0) { jump(cues[i].s); v.play().catch(() => {}); } },
+  }[e.code];
+  if (act) { e.preventDefault(); act(); wake(); }
+});
+function wake() { P.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!v.paused) P.classList.add('idle'); }, 2200); }
+addEventListener('mousemove', wake);
+v.onplay = v.onpause = () => { if (!v.paused && phraseOn) { phraseOn = false; phrase(-1); } $('play').textContent = v.paused ? '▶' : '❚❚'; draw(); wake(); };
+v.ondurationchange = () => { $('seek').max = v.duration || 1; };
+v.ontimeupdate = () => {
+  if (!id || !v.src) return;
+  $('time').textContent = clock(v.currentTime); $('left').textContent = '−' + clock((v.duration || 0) - v.currentTime); $('seek').value = v.currentTime;
+  if (v.currentTime > 1) localStorage.setItem('pos:' + id, v.duration - v.currentTime < 30 ? 0 : v.currentTime);
+};
+(function frame() { if (id) draw(); requestAnimationFrame(frame); })();
+
+const route = () => location.hash.length > 1 ? open(location.hash.slice(1)) : showList();
+addEventListener('hashchange', route); route();
+</script>
+</html>

@@ -1,0 +1,149 @@
+"""Словарь пользователя: SQLite-база нажатых слов и выгрузка в колоду Anki (.apkg).
+
+Колода .apkg это zip-архив, внутри которого лежит SQLite-база в формате Anki.
+Файл собирается стандартной библиотекой, сам Anki для этого не нужен.
+"""
+import hashlib
+import html
+import io
+import json
+import os
+import re
+import sqlite3
+import tempfile
+import time
+import zipfile
+from contextlib import closing
+
+DECK_ID, MODEL_ID = 1766476800001, 1766476800002  # постоянные: Anki узнаёт колоду при повторном импорте
+DECK = "Английский из фильмов"
+FIELDS = ["Word", "Transcription", "Phrase", "Translation", "Meanings", "PhraseRu", "Source"]
+FRONT = '<div class="word">{{Word}}</div><div class="dim">{{Transcription}}</div><div class="phrase">{{Phrase}}</div>'
+BACK = ('{{FrontSide}}<hr id="answer"><div class="tr">{{Translation}}</div><div>{{Meanings}}</div>'
+        '<div class="phrase">{{PhraseRu}}</div><div class="dim">{{Source}}</div>')
+CSS = (".card{font-family:arial;font-size:20px;text-align:center}.word{font-size:32px;font-weight:bold}"
+       ".tr{font-size:26px;font-weight:bold}.phrase{margin-top:16px}.dim{opacity:.6;font-size:16px;margin-top:6px}")
+
+
+class Words:
+    COLUMNS = ("word", "form", "ipa", "translation", "meanings", "phrase", "phrase_ru", "source")
+
+    def __init__(self, path):
+        self.path = path
+        path.parent.mkdir(exist_ok=True)
+        with closing(self.connect()) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS words (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,  -- номер удалённого слова не достаётся новому: по нему Anki отличает карточки
+                word TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- начальная форма или выражение
+                form TEXT NOT NULL,                        -- как в фильме
+                ipa TEXT NOT NULL, translation TEXT NOT NULL, meanings TEXT NOT NULL,
+                phrase TEXT NOT NULL, phrase_ru TEXT NOT NULL, source TEXT NOT NULL,
+                clicks INTEGER NOT NULL DEFAULT 1,
+                added INTEGER NOT NULL)""")
+
+    def connect(self):
+        db = sqlite3.connect(str(self.path), timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def add(self, item):
+        """Новое слово добавляется, повторное только увеличивает счётчик нажатий."""
+        row = [re.sub(r"[ \t]+", " ", str(item.get(c) or "")).strip()[:1000] for c in self.COLUMNS]
+        if not row[0] or not row[3]:
+            raise ValueError("Нет слова или перевода")
+        with closing(self.connect()) as db, db:
+            db.execute(f"""INSERT INTO words ({",".join(self.COLUMNS)}, added) VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(word) DO UPDATE SET clicks = clicks + 1""", row + [int(time.time())])
+            return dict(db.execute("SELECT id, word, clicks FROM words WHERE word = ?", row[:1]).fetchone())
+
+    def remove(self, word_id):
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM words WHERE id = ?", (int(word_id),))
+
+    def all(self):
+        with closing(self.connect()) as db:
+            return [dict(r) for r in db.execute("SELECT * FROM words ORDER BY id DESC")]
+
+    def apkg(self):
+        return build_apkg(sorted(self.all(), key=lambda w: w["id"]))
+
+
+def note_fields(w):
+    """Поля карточки: текст экранирован, слово во фразе выделено."""
+    def text(s):
+        return html.escape(s, quote=False).replace("\x1f", " ").replace("\n", "<br>")
+    phrase = re.sub(r"\s*\n\s*", " ", w["phrase"]) if "\n-" not in w["phrase"] else w["phrase"]
+    form = r"\s+".join(re.escape(p) for p in w["form"].split())
+    m = re.search(rf"(?<!\w){form}(?!\w)", phrase, re.I) if form else None
+    marked = text(phrase) if not m else f"{text(phrase[:m.start()])}<b>{text(m[0])}</b>{text(phrase[m.end():])}"
+    ipa = f"[{w['ipa']}]" if w["ipa"] else ""
+    return [text(w["word"]), text(ipa), marked, text(w["translation"]), text(w["meanings"]), text(w["phrase_ru"]), text(w["source"])]
+
+
+def build_apkg(words):
+    now = int(time.time())
+    fd, path = tempfile.mkstemp(suffix=".anki2")
+    os.close(fd)
+    try:
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""
+                CREATE TABLE col (id integer primary key, crt integer not null, mod integer not null, scm integer not null,
+                    ver integer not null, dty integer not null, usn integer not null, ls integer not null, conf text not null,
+                    models text not null, decks text not null, dconf text not null, tags text not null);
+                CREATE TABLE notes (id integer primary key, guid text not null, mid integer not null, mod integer not null,
+                    usn integer not null, tags text not null, flds text not null, sfld integer not null, csum integer not null,
+                    flags integer not null, data text not null);
+                CREATE TABLE cards (id integer primary key, nid integer not null, did integer not null, ord integer not null,
+                    mod integer not null, usn integer not null, type integer not null, queue integer not null, due integer not null,
+                    ivl integer not null, factor integer not null, reps integer not null, lapses integer not null, left integer not null,
+                    odue integer not null, odid integer not null, flags integer not null, data text not null);
+                CREATE TABLE revlog (id integer primary key, cid integer not null, usn integer not null, ease integer not null,
+                    ivl integer not null, lastIvl integer not null, factor integer not null, time integer not null, type integer not null);
+                CREATE TABLE graves (usn integer not null, oid integer not null, type integer not null);
+                CREATE INDEX ix_notes_usn on notes (usn);
+                CREATE INDEX ix_cards_usn on cards (usn);
+                CREATE INDEX ix_revlog_usn on revlog (usn);
+                CREATE INDEX ix_cards_nid on cards (nid);
+                CREATE INDEX ix_cards_sched on cards (did, queue, due);
+                CREATE INDEX ix_revlog_cid on revlog (cid);
+                CREATE INDEX ix_notes_csum on notes (csum);""")
+            db.execute("INSERT INTO col VALUES (1,?,?,?,11,0,0,0,?,?,?,?,'{}')", (
+                now - now % 86400, now * 1000, now * 1000, json.dumps(CONF), json.dumps({str(MODEL_ID): model(now)}),
+                json.dumps({"1": deck(1, "Default", now), str(DECK_ID): deck(DECK_ID, DECK, now)}), json.dumps({"1": DCONF})))
+            for n, w in enumerate(words):
+                fields = note_fields(w)
+                guid = hashlib.sha1(("word-player:" + w["word"].lower()).encode()).hexdigest()[:16]
+                note_id = DECK_ID + 1000 + w["id"]  # постоянный и не повторяется внутри колоды
+                csum = int(hashlib.sha1(html.unescape(fields[0]).encode()).hexdigest()[:8], 16)
+                db.execute("INSERT INTO notes VALUES (?,?,?,?,-1,'',?,?,?,0,'')",
+                           (note_id, guid, MODEL_ID, w["added"], "\x1f".join(fields), html.unescape(fields[0]), csum))
+                db.execute("INSERT INTO cards VALUES (?,?,?,0,?,-1,0,0,?,0,0,0,0,0,0,0,0,'')", (note_id, note_id, DECK_ID, now, n + 1))
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(path, "collection.anki2")
+            z.writestr("media", "{}")
+        return out.getvalue()
+    finally:
+        os.unlink(path)
+
+
+def deck(deck_id, name, now):
+    return {"id": deck_id, "name": name, "mod": now, "usn": -1, "conf": 1, "desc": "", "dyn": 0, "collapsed": False,
+            "browserCollapsed": False, "extendNew": 0, "extendRev": 0,
+            "newToday": [0, 0], "revToday": [0, 0], "lrnToday": [0, 0], "timeToday": [0, 0]}
+
+
+def model(now):
+    return {"id": MODEL_ID, "name": "Слово из фильма", "type": 0, "mod": now, "usn": -1, "sortf": 0, "did": DECK_ID,
+            "tags": [], "vers": [], "css": CSS, "req": [[0, "any", [0]]],
+            "latexPre": "\\documentclass{article}\\begin{document}", "latexPost": "\\end{document}",
+            "flds": [{"name": f, "ord": i, "font": "Arial", "size": 20, "media": [], "rtl": False, "sticky": False} for i, f in enumerate(FIELDS)],
+            "tmpls": [{"name": "Слово", "ord": 0, "qfmt": FRONT, "afmt": BACK, "bqfmt": "", "bafmt": "", "did": None}]}
+
+
+CONF = {"nextPos": 1, "estTimes": True, "activeDecks": [1], "sortType": "noteFld", "timeLim": 0, "sortBackwards": False,
+        "addToCur": True, "curDeck": 1, "newBury": True, "newSpread": 0, "dueCounts": True, "curModel": str(MODEL_ID), "collapseTime": 1200}
+DCONF = {"id": 1, "name": "Default", "mod": 0, "usn": 0, "maxTaken": 60, "autoplay": True, "timer": 0, "replayq": True, "dyn": False,
+         "new": {"delays": [1, 10], "ints": [1, 4, 7], "initialFactor": 2500, "order": 1, "perDay": 20, "bury": True, "separate": True},
+         "rev": {"perDay": 200, "ease4": 1.3, "fuzz": 0.05, "ivlFct": 1, "maxIvl": 36500, "minSpace": 1, "bury": True},
+         "lapse": {"delays": [10], "mult": 0, "minInt": 1, "leechFails": 8, "leechAction": 0}}
