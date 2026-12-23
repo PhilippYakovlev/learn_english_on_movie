@@ -85,7 +85,7 @@ probed = {}    # id -> tracks of the file
 def probe(path):
     out = subprocess.run(
         [tool("ffprobe"), "-v", "error", "-show_entries",
-         "stream=index,codec_type,codec_name:stream_tags=language", "-of", "json", str(path)],
+         "stream=index,codec_type,codec_name:stream_tags=language,title,handler_name", "-of", "json", str(path)],
         capture_output=True, check=True).stdout
     return json.loads(out)["streams"]
 
@@ -155,8 +155,10 @@ def describe(path, alone):
         video = next(s for s in streams if s["codec_type"] == "video")
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, StopIteration):
         return None
+    files = sidecars(path, alone)
     return {"id": key, "path": path, "title": title(path), "folder": path.parent.name, "video": video,
-            "audio": tracks(streams, "audio"), "subs": {**sidecars(path, alone), **tracks(streams, "subtitle")}}
+            "audio": tracks(streams, "audio"), "subs": {**{f["lang"]: f for f in reversed(files) if f["lang"]}, **tracks(streams, "subtitle")},
+            "streams": streams, "files": files}
 
 
 def source_subs(item, source):
@@ -164,7 +166,11 @@ def source_subs(item, source):
     return item["subs"].get(source) or item["subs"].get("") or (source != "en" and languages.LANGUAGES[source][2] and item["subs"].get("latin")) or None
 
 
-def audio_track(item, source):
+def audio_track(item, source, chosen=None):
+    """The audio track picked in the player, otherwise the one in the language being learned."""
+    for t in item["streams"]:
+        if t["codec_type"] == "audio" and str(t["index"]) == chosen:
+            return t
     return item["audio"].get(source) or next(iter(sorted(item["audio"].values(), key=lambda t: t["index"])), None)
 
 
@@ -180,6 +186,38 @@ def scan():
         library.clear()
         library.update((i["id"], i) for i in items)
     return items, complete
+
+
+def track_label(track, code, stem=""):
+    """For example "Russian · Dub Kravets"."""
+    tags = track.get("tags", {})
+    note = tags.get("title") or tags.get("handler_name") or ""
+    if "file" in track:
+        name = track["file"].name
+        note = name[len(stem):].lstrip("._- ") if name.startswith(stem) and len(name) > len(stem) + 5 else name
+    elif note.lower().replace(" ", "") in ("soundhandler", "subtitlehandler", "videohandler") or note.startswith(("GPAC", "Core Media")):
+        note = ""
+    known = languages.name(code) if code in languages.LANGUAGES else ""
+    return " · ".join(x for x in (known, note) if x) or f"Track {track.get('index', '')}"
+
+
+def choices(item, source, target, audio=None, sub=None):
+    """Tracks for the player menu and what is chosen now. The languages follow the chosen subtitles."""
+    texts = {str(t["index"]): (t, languages.from_tag(t.get("tags", {}).get("language")))
+             for t in item["streams"] if t["codec_type"] == "subtitle" and t["codec_name"] in TEXT_SUBS}
+    texts.update((f"file:{f['file'].name}", (f, f["lang"])) for f in item["files"])
+    sounds = [(str(t["index"]), t, languages.from_tag(t.get("tags", {}).get("language"))) for t in item["streams"] if t["codec_type"] == "audio"]
+    if sub != "off" and sub not in texts:
+        default = source_subs(item, source)
+        sub = next((k for k, (t, _) in texts.items() if t is default), "off")
+    code = texts[sub][1] if sub in texts else ""
+    if code in languages.LANGUAGES and code != source:
+        # subtitles in the translation language are translated back into the language being learned
+        source, target = code, source if code == target else target
+    playing = audio_track(item, pair()[0], audio)
+    return {"audio": [{"id": i, "label": track_label(t, c)} for i, t, c in sounds], "audioNow": str(playing["index"]) if playing else "",
+            "subs": [{"id": i, "label": track_label(t, c, item["path"].stem)} for i, (t, c) in texts.items()], "subsNow": sub,
+            "source": source, "target": target, "track": texts[sub][0] if sub in texts else None}
 
 
 # ---------- subtitle files next to the video ----------
@@ -216,7 +254,7 @@ def sidecar_lang(path, rest):
 
 def sidecars(path, alone):
     """.srt files next to the video. If it is the only video there, any name and a Subs folder will do."""
-    found = {}
+    found = []
     try:
         files = [f for f in path.parent.iterdir() if f.suffix.lower() == ".srt"]
         if alone:
@@ -228,8 +266,7 @@ def sidecars(path, alone):
             if f.name.startswith(".") or not (same or alone):
                 continue
             lang = sidecar_lang(f, f.stem[len(path.stem):] if same else f.stem)
-            if lang and lang not in found:
-                found[lang] = {"file": f}
+            found.append({"file": f, "lang": lang})
     except OSError:
         pass
     return found
@@ -275,14 +312,14 @@ def title(path):
     return f"{m[1].replace('.', ' ')} · {int(m[2])}×{int(m[3]):02d} · {name.replace('.', ' ')}".rstrip(" ·")
 
 
-def video_file(item, source):
-    track = audio_track(item, source)
+def video_file(item, source, audio=None):
+    track = audio_track(item, source, audio)
     return CACHE / f"{item['id']}-{track['index'] if track else 0}.mp4"
 
 
-def prepare(item, source):
+def prepare(item, source, chosen):
     """A copy with one audio track, in the language being learned: browsers cannot switch tracks."""
-    out, audio = video_file(item, source), audio_track(item, source)
+    out, audio = video_file(item, source, chosen), audio_track(item, source, chosen)
     key = out.name
     part = out.with_suffix(".part")
     cmd = [tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", str(item["path"]), "-map", f"0:{item['video']['index']}"]
@@ -310,8 +347,8 @@ def prepare(item, source):
         jobs[key] = f"Could not prepare the video: {e}"
 
 
-def start_prepare(item, source):
-    out = video_file(item, source)
+def start_prepare(item, source, audio=None):
+    out = video_file(item, source, audio)
     key = out.name
     with lock:
         if out.exists():
@@ -319,7 +356,7 @@ def start_prepare(item, source):
             jobs[key] = "ready"
         elif jobs.get(key) != "working":
             jobs[key] = "working"
-            threading.Thread(target=prepare, args=(item, source), daemon=True).start()
+            threading.Thread(target=prepare, args=(item, source, audio), daemon=True).start()
         return jobs[key]
 
 
@@ -346,9 +383,9 @@ def read_subs(item, source):
     return sorted(cues, key=lambda c: c["s"])
 
 
-def subtitles(item, source, target):
+def subtitles(item, track, target):
     """Lines in the language being learned, each with the translated line that is on screen at the same time."""
-    lines, translated = read_subs(item, source_subs(item, source)), read_subs(item, item["subs"].get(target))
+    lines, translated = read_subs(item, track), read_subs(item, item["subs"].get(target))
     for cue in lines:
         parts = []
         for t in translated:
@@ -615,6 +652,8 @@ class Handler(BaseHTTPRequestHandler):
                                   "items": [{"id": i["id"], "title": i["title"], "folder": i["folder"], "subs": bool(source_subs(i, source))} for i in items]})
             if url.path == "/api/browse":
                 return self.send(browse(q.get("path", "")))
+            if q.get("source") in languages.LANGUAGES and q.get("target") in languages.LANGUAGES:
+                source, target = q["source"], q["target"]  # the chosen subtitles may be in another language
             if url.path == "/api/phrase":
                 return self.send({"text": dictionary.get(re.sub(r"\s+", " ", q["text"][:500]).strip(), source, target)["main"]})
             if url.path == "/api/words":
@@ -627,19 +666,23 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/translate":
                 return self.send(translate(q["text"][:200], q.get("line", "")[:500], q.get("tr", "")[:500], source, target))
             item = library.get(q.get("id", ""))
-            if not item and url.path in ("/api/prepare", "/api/subs", "/api/title", "/video"):
+            if not item and url.path in ("/api/prepare", "/api/subs", "/api/title", "/api/tracks", "/video"):
                 scan()
                 item = library.get(q.get("id", ""))
             if item and url.path == "/api/prepare":
                 if q.get("anki") and anki.status()["connected"] and not anki.status()["running"]:
                     anki.launch(front=False)
-                return self.send({"state": start_prepare(item, source)})
+                return self.send({"state": start_prepare(item, source, q.get("audio"))})
             if item and url.path == "/api/title":
                 return self.send({"title": item["title"]})
             if item and url.path == "/api/subs":
-                return self.send(subtitles(item, source, target))
-            if item and url.path == "/video" and video_file(item, q.get("lang", source)).exists():
-                return self.send_video(video_file(item, q.get("lang", source)))
+                now = choices(item, source, target, sub=q.get("sub"))
+                return self.send(subtitles(item, now["track"], now["target"]))
+            if item and url.path == "/api/tracks":
+                now = choices(item, source, target, q.get("audio"), q.get("sub"))
+                return self.send({k: v for k, v in now.items() if k != "track"})
+            if item and url.path == "/video" and video_file(item, q.get("lang", source), q.get("audio")).exists():
+                return self.send_video(video_file(item, q.get("lang", source), q.get("audio")))
             self.send({"error": "Not found"}, code=404)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True

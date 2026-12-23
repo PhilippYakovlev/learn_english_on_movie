@@ -15,6 +15,7 @@ English is only the default. You choose both languages: the one you are learning
 | Press Space | Pauses and shows the translation of the whole phrase |
 | Miss a word and pause late | Shows the previous line too, and its words are clickable |
 | Keep [Anki](#how-to-set-up-anki-flashcards) open | Adds every clicked word to Anki automatically, with a video frame and the audio of the phrase |
+| Open the ⚙ menu | Lets you choose the audio track, the subtitle track and the speed, from 0.5× to 2× |
 | Start a new episode | Offers a short optional review of your Anki cards first |
 
 Every translated word is saved with the phrase it came from, its translation and the episode name. Clicking a word again does not create a duplicate. A word that is already in your Anki collection is not added twice.
@@ -29,6 +30,8 @@ At the top of the start page, set **I'm learning** and **Translate into**. The p
 - **Anki:** each language you learn gets its own deck, for example "English from Movies" or "Spanish from Movies".
 
 ![Start page with a list of saved words and the two language menus](docs/my-words.png)
+
+To use another track in one video, open the ⚙ menu in the player. The player remembers the choice for that video. If you pick subtitles in a different language, words are translated from that language. Switching the audio takes a few seconds, because the player makes a copy of the video with that track.
 
 Base forms of words, such as "tear" for "tore", are found for English only. In other languages the word is saved as it appears in the subtitles. The buttons and messages of the player are in English.
 
@@ -83,6 +86,7 @@ The repository contains no films or subtitles. Use your own files.
 | Space | Pause and translate the phrase, or continue |
 | ← → | Jump 5 seconds |
 | ↑ | Repeat the current line |
+| [ ] | Slower or faster |
 | F | Full screen |
 
 ## Questions and answers

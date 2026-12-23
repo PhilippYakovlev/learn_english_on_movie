@@ -69,6 +69,10 @@
   #quest { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: #0b0c0e; padding: 8%; }
   #quest h2 { font-size: 30px; margin: 0 0 8px; } #quest p { color: #b5b4ae; font-size: 18px; margin: 0 0 24px; min-height: 1.5em; }
   #quest .act { font-size: 18px; padding: 12px 22px; border: 1px solid #4a4c52; border-radius: 10px; } #quest .go { background: #f0c36a; border-color: #f0c36a; color: #16130c; font-weight: 600; }
+  #options { position: absolute; right: 18px; bottom: 58px; display: grid; gap: 10px; padding: 16px 18px; background: #1a1c20; border-radius: 14px; box-shadow: 0 12px 44px rgba(0,0,0,.65); }
+  #options label { display: grid; grid-template-columns: 84px minmax(0, 270px); align-items: center; color: #a9a8a2; }
+  #options select { font: inherit; width: 100%; color: #eceae4; background: #101114; border: 1px solid #4a4c52; border-radius: 8px; padding: 7px 9px; }
+  #options select:focus-visible { outline: 2px solid #f0c36a; outline-offset: 2px; } #menu { font-size: 19px; }
   #msg { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 20px; padding: 10%; }
 </style>
 
@@ -89,9 +93,10 @@
   <video id="v" playsinline></video>
   <div id="msg" hidden></div>
   <div id="subs"><div id="before" dir="auto"></div><div id="now" dir="auto"></div><div id="tr" dir="auto"></div></div>
-  <div id="top"><button id="back">← All videos</button><span id="keys">Space: pause and translate · ← →: 5 seconds · ↑: repeat the line · F: full screen</span></div>
-  <div id="bar"><button id="play" aria-label="Play or pause">▶</button><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="left"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"><button id="full" aria-label="Full screen">⛶</button></div>
+  <div id="top"><button id="back">← All videos</button><span id="keys">Space: pause and translate · ← →: 5 seconds · ↑: repeat the line · [ ]: speed · F: full screen</span></div>
+  <div id="bar"><button id="play" aria-label="Play or pause">▶</button><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="left"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"><button id="menu" aria-label="Audio, subtitles and speed" aria-expanded="false">⚙</button><button id="full" aria-label="Full screen">⛶</button></div>
   <div id="quest" hidden><div><h2>Review your words first?</h2><p id="questinfo"></p><button class="act go" id="doquest">Review in Anki</button> <button class="act" id="skipquest">Skip and watch</button></div></div>
+  <div id="options" hidden><label>Audio <select id="audio"></select></label><label>Subtitles <select id="sub"></select></label><label>Speed <select id="speed"></select></label></div>
   <div id="card" hidden></div>
 </section>
 
@@ -156,7 +161,7 @@ async function setLanguages(lib) {
 $('source').onchange = $('target').onchange = async e => {
   const next = { source: $('source').value, target: $('target').value };
   if (next.source === next.target) next[e.target.id === 'source' ? 'target' : 'source'] = lang[e.target.id]; // the same language twice: swap them
-  try { await post('/api/languages', next); $('langerr').textContent = ''; if ($('words').hidden && $('pick').hidden) await loadList(); else { lang = next; $('source').value = next.source; $('target').value = next.target; } }
+  try { await post('/api/languages', next); Object.keys(localStorage).filter(k => k.startsWith('tracks:')).forEach(k => localStorage.removeItem(k)); $('langerr').textContent = ''; if ($('words').hidden && $('pick').hidden) await loadList(); else { lang = next; $('source').value = next.source; $('target').value = next.target; } }
   catch (x) { $('langerr').textContent = x.message; }
 };
 
@@ -211,25 +216,66 @@ async function open(newId) {
   id = newId; cues = []; shown = ''; $('now').textContent = $('before').textContent = '';
   $('list').hidden = true; P.hidden = false; say('Preparing the video, this takes a few seconds…');
   try {
-    const subs = get('/api/subs?id=' + id); subs.catch(() => {});
-    let first = true;
-    for (;;) {
-      const { state } = await get('/api/prepare?id=' + id + (first ? '&anki=1' : '')); first = false;
-      if (mine !== session) return;
-      if (state === 'ready') break;
-      if (state !== 'working') throw Error(state);
-      await new Promise(r => setTimeout(r, 500));
-    }
-    const loaded = await subs;
     if (!Object.keys(names).length) await setLanguages(await get('/api/library'));
+    const t = await get('/api/tracks?' + new URLSearchParams({ id: newId, ...picked() }));
+    if (mine !== session) return;
+    const subs = get('/api/subs?' + new URLSearchParams({ id: newId, sub: t.subsNow })); subs.catch(() => {});
+    if (!await prepared(t.audioNow, mine)) return;
+    const loaded = await subs;
     heading = titles[newId] || (await get('/api/title?id=' + newId)).title;
     if (mine !== session) return;
     say(''); if (saved(id) < 5) await quest(mine);
     if (mine !== session) return;
-    cues = loaded; v.src = '/video?id=' + id + '&lang=' + lang.source; v.currentTime = saved(id); say('');
+    cues = loaded; showTracks(t); v.src = videoUrl(t.audioNow); v.currentTime = saved(id); say('');
     v.play().catch(() => {}); wake();
   } catch (e) { if (mine === session) say(e.message); }
 }
+// Audio, subtitles and speed. The tracks are remembered for each video, the speed for all of them
+let tracks = {};
+const picked = () => JSON.parse(localStorage.getItem('tracks:' + id) || '{}');
+const pick = change => localStorage.setItem('tracks:' + id, JSON.stringify({ ...picked(), ...change }));
+const videoUrl = audio => '/video?' + new URLSearchParams({ id, audio });
+async function prepared(audio, mine) {
+  for (let first = true; ; first = false) {
+    const { state } = await get('/api/prepare?' + new URLSearchParams({ id, audio, ...(first && { anki: 1 }) }));
+    if (mine !== session) return false;
+    if (state === 'ready') return true;
+    if (state !== 'working') throw Error(state);
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
+function options(select, list, now) { select.replaceChildren(...list.map(x => { const o = el('option', '', x.label); o.value = x.id; return o; })); select.value = now; }
+function showTracks(t) {
+  tracks = t; lang = { source: t.source, target: t.target };
+  options($('audio'), t.audio, t.audioNow); options($('sub'), [{ id: 'off', label: 'Off' }, ...t.subs], t.subsNow);
+}
+$('audio').onchange = async e => {
+  const audio = e.target.value, mine = session, playing = !v.paused; e.target.blur();
+  v.pause(); say('Switching the audio, this takes a few seconds…');
+  try {
+    if (!await prepared(audio, mine)) return;
+    const at = v.currentTime; pick({ audio }); tracks.audioNow = audio;
+    v.src = videoUrl(audio); v.currentTime = at; say(''); if (playing) v.play().catch(() => {});
+  } catch (x) { if (mine === session) { say(''); $('audio').value = tracks.audioNow; $('left').textContent = x.message; } }
+};
+$('sub').onchange = async e => {
+  const sub = e.target.value, mine = session; e.target.blur();
+  try {
+    const t = await get('/api/tracks?' + new URLSearchParams({ id, audio: tracks.audioNow, sub }));
+    const loaded = await get('/api/subs?' + new URLSearchParams({ id, sub }));
+    if (mine !== session) return;
+    pick({ sub }); hideCard(); cues = loaded; showTracks(t); shown = ''; draw();
+  } catch (x) { if (mine === session) $('sub').value = tracks.subsNow; }
+};
+const SPEEDS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+function setSpeed(x) { v.defaultPlaybackRate = v.playbackRate = x; $('speed').value = x; localStorage.setItem('speed', x); }
+options($('speed'), SPEEDS.map(x => ({ id: x, label: x === 1 ? 'Normal' : x + '×' })), 1);
+setSpeed(SPEEDS.find(x => x === +localStorage.getItem('speed')) || 1);
+$('speed').onchange = e => { setSpeed(+e.target.value); e.target.blur(); };
+const stepSpeed = d => { const x = SPEEDS[SPEEDS.indexOf(v.playbackRate) + d]; if (x) { setSpeed(x); openMenu(true); } };
+function openMenu(open) { $('options').hidden = !open; $('menu').setAttribute('aria-expanded', open); }
+$('menu').onclick = () => openMenu($('options').hidden);
+
 // Before a new video we offer to review the cards. It is optional
 async function quest(mine) {
   let a = await get('/api/anki').catch(() => null);
@@ -281,7 +327,7 @@ async function phrase(i) {
   box.textContent = cue ? cue.tr || '…' : '';
   if (!cue || cue.tr) return;
   let text;
-  try { text = (await get('/api/phrase?' + new URLSearchParams({ text: cue.t }))).text; } catch (e) { text = 'No translation: check your internet connection'; }
+  try { text = (await get('/api/phrase?' + new URLSearchParams({ text: cue.t, ...lang }))).text; } catch (e) { text = 'No translation: check your internet connection'; }
   if (mine === phraseN) box.textContent = text;
 }
 function split(text) {
@@ -330,7 +376,7 @@ async function lookup(picked) {
   const card = $('card'); card.textContent = ''; card.append(el('div', 'head', text), el('div', 'main', '…'));
   addLine(card, cue.tr, ''); place(picked);
   try {
-    const r = await get('/api/translate?' + new URLSearchParams({ text, line: cue.t, tr: cue.tr }));
+    const r = await get('/api/translate?' + new URLSearchParams({ text, line: cue.t, tr: cue.tr, ...lang }));
     const saving = save(r, cue, at); // saved even if the card is already closed
     if (mine !== asked || card.hidden) return;
     card.textContent = '';
@@ -378,7 +424,7 @@ function hideCard() { asked++; $('card').hidden = true; document.querySelectorAl
 const toggle = () => { if (!v.src) return; if (v.paused) { hideCard(); v.play().catch(() => {}); } else { v.pause(); phraseOn = true; shown = ''; draw(); } };
 const jump = t => { hideCard(); v.currentTime = Math.max(0, t); };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : P.requestFullscreen();
-v.onclick = () => $('card').hidden ? toggle() : hideCard();
+v.onclick = () => { if (!$('options').hidden) openMenu(false); else if ($('card').hidden) toggle(); else hideCard(); };
 v.ondblclick = full; $('play').onclick = toggle; $('full').onclick = full; $('back').onclick = () => { location.hash = ''; };
 $('updated').onclick = () => location.reload();
 $('seek').oninput = e => jump(+e.target.value);
@@ -386,15 +432,16 @@ $('vol').oninput = e => { v.volume = +e.target.value; localStorage.setItem('vol'
 v.volume = +(localStorage.getItem('vol') ?? 1); $('vol').value = v.volume;
 addEventListener('keydown', e => {
   if (!$('quest').hidden) { if (e.code === 'Escape') $('skipquest').click(); return; }
+  if (e.target.tagName === 'SELECT' && e.code !== 'Escape') return;
   if (P.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   const act = {
-    Space: toggle, KeyF: full, Escape: hideCard,
+    Space: toggle, KeyF: full, Escape: () => { hideCard(); openMenu(false); }, BracketLeft: () => stepSpeed(-1), BracketRight: () => stepSpeed(1),
     ArrowLeft: () => jump(v.currentTime - 5), ArrowRight: () => jump(v.currentTime + 5),
     ArrowUp: () => { const i = lastCue(v.currentTime); if (i >= 0) { jump(cues[i].s); v.play().catch(() => {}); } },
   }[e.code];
   if (act) { e.preventDefault(); act(); wake(); }
 });
-function wake() { P.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!v.paused) P.classList.add('idle'); }, 2200); }
+function wake() { P.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!v.paused && $('options').hidden) P.classList.add('idle'); }, 2200); }
 addEventListener('mousemove', wake);
 v.onplay = v.onpause = () => { if (!v.paused && phraseOn) { phraseOn = false; phrase(-1); } $('play').textContent = v.paused ? '▶' : '❚❚'; draw(); wake(); };
 v.ondurationchange = () => { $('seek').max = v.duration || 1; };
