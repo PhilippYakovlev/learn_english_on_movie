@@ -563,7 +563,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Unknown language")
                 if item and not words.has(str(data.get("word", "")).strip(), source, target):
                     media = clip(item, source, float(data["start"]), float(data["end"]), float(data["at"]))
-                return self.send(words.add({**data, **media}))
+                saved = words.add({**data, **media})
+                anki.wake()
+                return self.send(saved)
             if self.path == "/api/anki/poll":
                 return self.send(anki.poll(data, words.not_in_anki(), deck_name(pair()[0])))
             if self.path == "/api/anki/done":

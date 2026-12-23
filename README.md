@@ -62,7 +62,7 @@ The player has been tested on macOS with Chrome. Windows and Linux launchers are
 
 **How to review.** When you start a new episode, the player shows how many cards are due today. Press **Review in Anki** to review them or **Skip and watch** to skip. In Anki, recall the translation, press **Show Answer**, then choose how well you remembered it. You can also open the deck in Anki at any time.
 
-**If Anki is closed**, clicked words wait in the player and are added the next time Anki opens. On macOS the player starts Anki in the background when you open an episode.
+**If Anki is closed**, clicked words wait in the player and are added the next time Anki opens. On macOS the player starts Anki in the background when you open an episode or save a word.
 
 **Without the add-on**, open **My words**, press **Download for Anki** and open the downloaded `words.apkg` file in Anki.
 

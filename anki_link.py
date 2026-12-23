@@ -25,6 +25,7 @@ class Anki:
         self.port = port
         self.addon = data_folder() / "addons21" / "learn_english_on_movie"
         self.seen = 0.0      # when the add-on last answered
+        self.woken = float("-inf")  # when the player last started Anki by itself
         self.due = None      # how many cards are due
         self.review = 0.0    # when a review was requested
         if self.addon.exists():
@@ -60,6 +61,13 @@ class Anki:
         exe = shutil.which("anki") or (str(local) if os.name == "nt" and local.exists() else None)
         if exe:
             subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def wake(self):
+        """Starts Anki in the background when words are waiting, at most once in half an hour: it may be closed on purpose."""
+        status, now = self.status(), time.monotonic()
+        if status["connected"] and not status["running"] and now - self.woken > 1800:
+            self.woken = now
+            self.launch(front=False)
 
     def start_review(self):
         self.review = time.monotonic()
