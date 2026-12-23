@@ -1,10 +1,10 @@
 # Learn English with movies: click a subtitle word, get a translation and an Anki card
 
-[Инструкция на русском](README.ru.md)
+**Learn English on Movie** is a free video player for people who learn a language from films and TV series. It runs on your own computer and opens in the browser. Click any word in the subtitles, and the player pauses, shows the translation, and saves the word for Anki. Press Space, and it shows the translation of the whole phrase.
 
-**Learn English on Movie** is a free video player for Russian speakers who learn English from films and TV series. It runs on your own computer and opens in the browser. Click any word in the English subtitles, and the player pauses, shows the Russian translation, and saves the word for Anki. Press Space, and it shows the translation of the whole phrase.
+English is only the default. You choose both languages: the one you are learning and the one to translate into. The list has 41 languages, including Spanish, German, French, Japanese, Chinese, Arabic and Russian.
 
-![Player paused on an English subtitle with the Russian translation of "gave up"](docs/word-translation.png)
+![Player paused on an English subtitle with a translation card for "gave up", here into Russian](docs/word-translation.png)
 
 ## What it does
 
@@ -12,14 +12,25 @@
 |---|---|
 | Click a word in the subtitles | Pauses, shows the translation, dictionary meanings and transcription |
 | Drag across several words | Translates the whole expression, for example "gave up" |
-| Press Space | Pauses and shows the whole phrase in Russian |
+| Press Space | Pauses and shows the translation of the whole phrase |
 | Miss a word and pause late | Shows the previous line too, and its words are clickable |
 | Keep [Anki](#how-to-set-up-anki-flashcards) open | Adds every clicked word to Anki automatically, with a video frame and the audio of the phrase |
 | Start a new episode | Offers a short optional review of your Anki cards first |
 
-Every translated word is saved with the phrase it came from, the Russian line and the episode name. Clicking a word again does not create a duplicate. A word that is already in your Anki collection is not added twice.
+Every translated word is saved with the phrase it came from, its translation and the episode name. Clicking a word again does not create a duplicate. A word that is already in your Anki collection is not added twice.
 
-The interface is in English. Translation works from English to Russian only.
+## How to choose languages
+
+At the top of the start page, set **I'm learning** and **Translate into**. The player remembers the choice and uses it for everything:
+
+- **Audio:** it plays the track in the language you are learning. If there is none, it plays the first track.
+- **Subtitles:** it shows the track in the language you are learning. Videos without one are greyed out.
+- **Translation:** if the video also has subtitles in your language, the phrase is taken from them. Otherwise it is translated online.
+- **Anki:** each language you learn gets its own deck, for example "English from Movies" or "Spanish from Movies".
+
+![Start page with a list of saved words and the two language menus](docs/my-words.png)
+
+Base forms of words, such as "tear" for "tore", are found for English only. In other languages the word is saved as it appears in the subtitles. The buttons and messages of the player are in English.
 
 ## How to install
 
@@ -34,7 +45,7 @@ You need Python 3.8 or newer and ffmpeg. For flashcards you also need [Anki](#ho
    - **macOS**: double-click `start.command`. If macOS blocks the downloaded file, allow it in System Settings → Privacy & Security.
    - **Windows**: double-click `start.bat`
    - **Linux**: run `./start.command`
-4. Choose your video folder on the page and click an episode.
+4. Choose your languages and your video folder on the page, then click an episode.
 
 The player has been tested on macOS with Chrome. Windows and Linux launchers are included but have not been tested yet.
 
@@ -45,9 +56,9 @@ The player has been tested on macOS with Chrome. Windows and Linux launchers are
 1. Download Anki for your computer from [apps.ankiweb.net](https://apps.ankiweb.net), install it and open it once.
 2. In the player, open **My words** and press **Connect Anki**. This puts a small add-on from the `anki_addon` folder into Anki.
 3. Close Anki and open it again.
-4. Play an episode and click a word you don't know. Within a few seconds the card appears in the Anki deck «English from Movies».
+4. Play an episode and click a word you don't know. Within a few seconds the card appears in the Anki deck "English from Movies".
 
-**What is on a card.** Front: the English word, the phrase with that word in bold, the original audio of the phrase and a frame from the video. Back: the translation, other meanings, the Russian phrase and the episode name.
+**What is on a card.** Front: the word, the phrase with that word in bold, the original audio of the phrase and a frame from the video. Back: the translation, other meanings, the translated phrase and the episode name.
 
 **How to review.** When you start a new episode, the player shows how many cards are due today. Press **Review in Anki** to review them or **Skip and watch** to skip. In Anki, recall the translation, press **Show Answer**, then choose how well you remembered it. You can also open the deck in Anki at any time.
 
@@ -60,9 +71,8 @@ The connection has been tested with Anki 26.11 on macOS.
 ## Which videos work
 
 - **Formats:** MP4, MKV, M4V and MOV, including files in subfolders. The browser must support the video codec; H.264 works.
-- **English subtitles are required:** a text track inside the video with a language tag, or an `.srt` file next to it, such as `Movie.srt` or `Movie.en.srt`.
-- **Russian subtitles are optional.** Without them, phrases are translated online.
-- **Audio:** the player picks the English track. If there is none, it plays the first one.
+- **Subtitles in the language you are learning are required:** a text track inside the video, or an `.srt` file next to it, such as `Movie.en.srt` or `Movie.es.srt`. Picture-based subtitles do not work.
+- **Subtitles in your own language are optional.** Without them, phrases are translated online.
 
 The repository contains no films or subtitles. Use your own files.
 
@@ -80,6 +90,10 @@ The repository contains no films or subtitles. Use your own files.
 ### How do I turn movie subtitles into Anki flashcards?
 
 [Install Anki and connect it to the player](#how-to-set-up-anki-flashcards) once. After that, every subtitle word you click becomes an Anki card with the phrase, its audio and a video frame.
+
+### Can I learn a language other than English?
+
+Yes. Choose it in **I'm learning**. The video needs subtitles in that language. The player has been tested with English, German, Spanish and Japanese subtitles; other languages in the list use the same code but have not been tried one by one.
 
 ### Do I need Anki to use the player?
 
@@ -99,13 +113,14 @@ Only the text you ask to translate: the word and the subtitle line. It goes to G
 
 ### Does the player change my video files?
 
-No. It makes a temporary copy with English audio in the `cache` folder and keeps the last three. You can delete `cache` at any time. Do not delete `data`: your words are there.
+No. It makes a temporary copy with one audio track in the `cache` folder and keeps the last three. You can delete `cache` at any time. Do not delete `data`: your words are there.
 
 ## How it works
 
 | File | Purpose |
 |---|---|
 | `server.py` | Local web server: finds videos, reads subtitles with ffmpeg, translates words |
+| `languages.py` | Languages the player knows |
 | `words.py` | SQLite word list and Anki deck export |
 | `anki_link.py`, `anki_addon/` | Connection to Anki and the Anki add-on |
 | `player.html` | The player page |

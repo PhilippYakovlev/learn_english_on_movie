@@ -16,6 +16,9 @@
   #list button { display: flex; justify-content: space-between; width: 100%; padding: 15px 4px; text-align: left; border-bottom: 1px solid #24262a; font-size: 18px; }
   #list button:hover { color: #f0c36a; }
   #list button.off { color: #77766f; cursor: default; }
+  #langs { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin-bottom: 22px; color: #9b9a95; }
+  #langs select { font: inherit; color: #eceae4; background: #17181b; border: 1px solid #4a4c52; border-radius: 9px; padding: 8px 10px; margin-left: 6px; }
+  #langs select:focus-visible { outline: 2px solid #f0c36a; outline-offset: 2px; } #langerr { color: #ff9b8a; }
   #where { display: flex; gap: 14px; align-items: baseline; margin-bottom: 18px; }
   #where span { color: #9b9a95; overflow-wrap: anywhere; flex: 1; }
   #list #where button, #list .act { width: auto; display: inline-block; font-size: 16px; padding: 9px 16px; border: 1px solid #4a4c52; border-radius: 9px; white-space: nowrap; }
@@ -41,7 +44,7 @@
   #subs div { text-shadow: 0 0 4px #000, 0 2px 5px #000, 0 0 14px #000; }
   #now { font-size: clamp(22px, 3.3vw, 54px); line-height: 1.32; font-weight: 550; }
   #before { font-size: clamp(16px, 2.2vw, 36px); opacity: .62; margin-bottom: .5em; }
-  #subs #ru { position: absolute; top: 100%; left: 5%; right: 5%; margin-top: .25em; font-size: clamp(16px, 2.05vw, 36px); line-height: 1.25; color: #f0c36a; white-space: pre-line; }
+  #subs #tr { position: absolute; top: 100%; left: 5%; right: 5%; margin-top: .25em; font-size: clamp(16px, 2.05vw, 36px); line-height: 1.25; color: #f0c36a; white-space: pre-line; }
   .w { pointer-events: auto; cursor: pointer; border-radius: 5px; padding: .04em .06em; margin: 0 -.06em; }
   .w:hover { background: rgba(240,195,106,.32); }
   .w.on { background: #f0c36a; color: #16130c; text-shadow: none; }
@@ -68,7 +71,8 @@
   #msg { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 20px; padding: 10%; }
 </style>
 
-<main id="list"><h1>What are we watching?</h1><p>English audio and subtitles. Pause to translate the phrase, click a word to translate the word.</p>
+<main id="list"><h1>What are we watching?</h1><p>Click a word in the subtitles to translate it. Pause to translate the whole phrase.</p>
+  <div id="langs"><label>I'm learning <select id="source"></select></label><label>Translate into <select id="target"></select></label><span id="langerr" role="alert"></span></div>
   <div id="where" hidden><span id="folder"></span><button id="mywords">My words</button><button id="change">Change folder</button></div>
   <div id="items">Looking for videos…</div>
   <div id="words" hidden><div class="top"><a class="act go" id="anki" href="/words.apkg" download="words.apkg">Download for Anki</a><button class="act go" id="connect">Connect Anki</button><button class="act" id="closewords">Back to videos</button></div><p id="wordsinfo"></p><div id="wordlist"></div></div>
@@ -82,7 +86,7 @@
 <section id="player" class="idle" hidden>
   <video id="v" playsinline></video>
   <div id="msg" hidden></div>
-  <div id="subs"><div id="before"></div><div id="now"></div><div id="ru" lang="ru"></div></div>
+  <div id="subs"><div id="before" dir="auto"></div><div id="now" dir="auto"></div><div id="tr" dir="auto"></div></div>
   <div id="top"><button id="back">← All videos</button><span id="keys">Space: pause and translate · ← →: 5 seconds · ↑: repeat the line · F: full screen</span></div>
   <div id="bar"><button id="play" aria-label="Play or pause">▶</button><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="left"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"><button id="full" aria-label="Full screen">⛶</button></div>
   <div id="quest" hidden><div><h2>Review your words first?</h2><p id="questinfo"></p><button class="act go" id="doquest">Review in Anki</button> <button class="act" id="skipquest">Skip and watch</button></div></div>
@@ -97,6 +101,8 @@ const get = async (u, o) => { const r = await fetch(u, o).catch(() => { throw Er
 const clock = s => { s = Math.max(0, s | 0); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0; return (h ? h + ':' + String(m).padStart(2, 0) : m) + ':' + String(s % 60).padStart(2, 0); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const titles = {};
+let lang = { source: 'en', target: 'ru' }, names = {};
+const SPACELESS = ['zh-CN', 'zh-TW', 'ja', 'th']; // words are written without spaces
 const saved = i => +(localStorage.getItem('pos:' + i) || 0);
 
 async function showList() {
@@ -109,6 +115,7 @@ async function loadList() {
   const box = $('items'); $('pick').hidden = $('words').hidden = true; box.hidden = false; box.textContent = 'Looking for videos…';
   let lib;
   try { lib = await get('/api/library'); } catch (e) { box.textContent = e.message; return; }
+  if (await setLanguages(lib)) return loadList();
   $('where').hidden = !lib.folder; $('folder').textContent = lib.folder;
   if (!lib.ffmpeg) {
     box.textContent = 'The player needs ffmpeg, a free program, to read videos. ';
@@ -120,14 +127,32 @@ async function loadList() {
   box.textContent = lib.items.length ? '' : lib.limit ? '' : 'There are no MP4, MKV, M4V or MOV videos in this folder.';
   for (const i of lib.items) {
     const b = el('button'); b.append(el('span', '', i.title));
-    if (!i.subs) { b.className = 'off'; b.disabled = true; b.append(el('small', '', 'no English subtitles')); }
+    if (!i.subs) { b.className = 'off'; b.disabled = true; b.append(el('small', '', 'no ' + names[lang.source] + ' subtitles')); }
     else if (saved(i.id) > 5) b.append(el('small', '', 'stopped at ' + clock(saved(i.id))));
     titles[i.id] = i.title; b.onclick = () => { location.hash = i.id; }; box.append(b);
   }
   if (lib.limit) box.append(el('p', '', 'This folder is very large, so not all videos are shown. Choose a smaller one.'));
 }
 
-// Мои слова
+// Languages: the choice is kept on the server. On the first start we suggest the browser's language
+async function setLanguages(lib) {
+  lang = { source: lib.source, target: lib.target }; names = Object.fromEntries(lib.languages.map(l => [l.code, l.name]));
+  for (const k of ['source', 'target']) {
+    $(k).replaceChildren(...lib.languages.map(l => { const o = el('option', '', l.name); o.value = l.code; return o; }));
+    $(k).value = lang[k];
+  }
+  if (lib.chosen) return false;
+  const mine = [...navigator.languages, 'ru'].map(x => names[x] ? x : x.split('-')[0]).find(x => names[x] && x !== lang.source);
+  return post('/api/languages', { ...lang, target: mine }).then(() => mine !== lang.target, () => false);
+}
+$('source').onchange = $('target').onchange = async e => {
+  const next = { source: $('source').value, target: $('target').value };
+  if (next.source === next.target) next[e.target.id === 'source' ? 'target' : 'source'] = lang[e.target.id]; // the same language twice: swap them
+  try { await post('/api/languages', next); $('langerr').textContent = ''; if ($('words').hidden && $('pick').hidden) await loadList(); else { lang = next; $('source').value = next.source; $('target').value = next.target; } }
+  catch (x) { $('langerr').textContent = x.message; }
+};
+
+// My words
 async function showWords() {
   let all, link; try { [all, link] = await Promise.all([get('/api/words'), get('/api/anki')]); } catch (e) { all = null; $('wordsinfo').textContent = e.message; }
   $('items').hidden = $('where').hidden = $('pick').hidden = true; $('words').hidden = false; $('wordlist').textContent = '';
@@ -138,13 +163,13 @@ async function showWords() {
   for (const w of all) {
     const row = el('div', 'word'), head = el('div');
     head.append(el('b', '', w.word), el('span', '', w.translation));
-    row.append(head, el('small', '', w.phrase.replace(/\n(?!-)/g, ' ')), el('small', '', w.source)); $('wordlist').append(row);
+    row.append(head, el('small', '', w.phrase.replace(/\n(?!-)/g, ' ')), el('small', '', w.title + ' · ' + names[w.source] + ' → ' + names[w.target])); $('wordlist').append(row);
   }
 }
 $('connect').onclick = async () => { try { await post('/api/anki/connect', {}); await showWords(); $('wordsinfo').textContent = 'Anki is connected. If it is open now, restart it. After that, words are added automatically.'; } catch (e) { $('wordsinfo').textContent = e.message; } };
 $('mywords').onclick = showWords; $('closewords').onclick = loadList;
 
-// Выбор папки
+// Choosing a folder
 let here = '', browseN = 0;
 async function browse(path) {
   $('items').hidden = $('where').hidden = $('words').hidden = true; $('pick').hidden = false; $('err').textContent = '';
@@ -154,7 +179,7 @@ async function browse(path) {
     const d = await get('/api/browse?' + new URLSearchParams({ path }));
     if (mine !== browseN) return;
     here = d.path; $('path').value = here;
-    const row = (name, to) => { const b = el('button', '', name); b.onclick = e => { if (e.detail < 2) browse(to); }; return b; }; // второй щелчок двойного клика не должен открыть чужую папку
+    const row = (name, to) => { const b = el('button', '', name); b.onclick = e => { if (e.detail < 2) browse(to); }; return b; }; // the second click of a double click must not open another folder
     $('places').replaceChildren(...d.places.map(p => { const b = row(p.name, p.path); b.className = 'act'; return b; }));
     $('dirs').replaceChildren(...(d.parent ? [row('↑ Up one level', d.parent)] : []), ...d.dirs.map(x => row('📁 ' + x.name, x.path)));
     $('dirs').scrollTop = 0;
@@ -188,15 +213,16 @@ async function open(newId) {
       await new Promise(r => setTimeout(r, 500));
     }
     const loaded = await subs;
+    if (!Object.keys(names).length) await setLanguages(await get('/api/library'));
     heading = titles[newId] || (await get('/api/title?id=' + newId)).title;
     if (mine !== session) return;
     say(''); if (saved(id) < 5) await quest(mine);
     if (mine !== session) return;
-    cues = loaded; v.src = '/video?id=' + id; v.currentTime = saved(id); say('');
+    cues = loaded; v.src = '/video?id=' + id + '&lang=' + lang.source; v.currentTime = saved(id); say('');
     v.play().catch(() => {}); wake();
   } catch (e) { if (mine === session) say(e.message); }
 }
-// Перед новой серией предлагаем повторить карточки. Это необязательно
+// Before a new video we offer to review the cards. It is optional
 async function quest(mine) {
   let a = await get('/api/anki').catch(() => null);
   if (!a?.connected || !a.words || a.due === 0) return;
@@ -218,7 +244,7 @@ async function quest(mine) {
       await new Promise(r => setTimeout(r, 1000));
       if (mine !== session) return finish();
       a = await get('/api/anki').catch(() => a);
-      if (open && a?.due === 0 && !started) return finish(); // повторять нечего
+      if (open && a?.due === 0 && !started) return finish(); // nothing to review
       if (open) show();
     }
   })();
@@ -227,12 +253,12 @@ async function quest(mine) {
 const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
 v.onerror = () => { if (v.getAttribute('src')) say('The browser could not play this video.'); };
 
-// Последняя реплика, которая началась к моменту t
+// Last line that has started by time t
 function lastCue(t) { let a = 0, b = cues.length; while (a < b) { const m = (a + b) >> 1; cues[m].s <= t + .02 ? a = m + 1 : b = m; } return a - 1; }
 
 function draw() {
   const t = v.currentTime, i = lastCue(t);
-  // На паузе реплика не исчезает, а над ней видна предыдущая: нажать стоп часто успеваешь уже после нужного слова
+  // On pause the line stays, with the previous one above it: people often press pause just after the word they need
   const live = i >= 0 && (t <= cues[i].e || v.paused) ? i : -1;
   const prev = v.paused && live > 0 && cues[live].s - cues[live - 1].e < 6 ? live - 1 : -1;
   const key = live + '/' + prev;
@@ -241,24 +267,28 @@ function draw() {
   phrase(phraseOn ? live : -1);
 }
 
-// Перевод всей фразы на паузе: из русских субтитров, а если их нет, из Переводчика
+// Translation of the whole phrase on pause: from the second subtitles or, without them, from the translator
 async function phrase(i) {
-  const mine = ++phraseN, box = $('ru'), cue = cues[i];
-  box.textContent = cue ? cue.ru || '…' : '';
-  if (!cue || cue.ru) return;
+  const mine = ++phraseN, box = $('tr'), cue = cues[i];
+  box.textContent = cue ? cue.tr || '…' : '';
+  if (!cue || cue.tr) return;
   let text;
   try { text = (await get('/api/phrase?' + new URLSearchParams({ text: cue.t }))).text; } catch (e) { text = 'No translation: check your internet connection'; }
   if (mine === phraseN) box.textContent = text;
 }
+function split(text) {
+  if (SPACELESS.includes(lang.source)) return [...new Intl.Segmenter(lang.source, { granularity: 'word' }).segment(text)].map(x => [x.segment, x.isWordLike]);
+  return text.split(/([\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}]+)*['’]?)/u).map((s, n) => [s, n % 2 === 1]);
+}
 function fill(box, i) {
   box.textContent = ''; if (i < 0) return;
-  cues[i].t.split(/([A-Za-z0-9À-ÿ]+(?:['’\-][A-Za-zÀ-ÿ]+)*['’]?)/).forEach((s, n) => {
-    if (n % 2) { const w = el('span', 'w', s); w.dataset.cue = i; box.append(w); }
+  split(cues[i].t).forEach(([s, isWord]) => {
+    if (isWord) { const w = el('span', 'w', s); w.dataset.cue = i; box.append(w); }
     else s.split('\n').forEach((x, k) => { if (k) box.append(el('br')); box.append(x); });
   });
 }
 
-// Клик по слову или протяжка по нескольким словам
+// Click a word or drag across several words
 const words = c => [...document.querySelectorAll(`.w[data-cue="${c}"]`)];
 function mark(a, b) {
   document.querySelectorAll('.w.on').forEach(w => w.classList.remove('on'));
@@ -283,23 +313,23 @@ addEventListener('pointerup', () => { if (!drag) return; const p = drag.picked; 
 
 async function lookup(picked) {
   const cue = cues[picked[0].dataset.cue], mine = ++asked;
-  // кадр того момента, где остановились; для предыдущей реплики берём её середину
+  // the frame where we paused; for the previous line, its middle
   const at = v.currentTime >= cue.s && v.currentTime <= cue.e ? v.currentTime : (cue.s + cue.e) / 2;
-  let text = picked.map(w => w.textContent).join(' ').replace(/’/g, "'");
-  // Заглавная буква в начале предложения не делает слово именем
+  let text = picked.map(w => w.textContent).join(SPACELESS.includes(lang.source) ? '' : ' ').replace(/’/g, "'");
+  // A capital letter at the start of a sentence does not make the word a name; German nouns keep theirs
   const before = picked[0].previousSibling?.textContent ?? '';
-  if (!/^I\b/.test(text) && (!picked[0].previousSibling || picked[0].previousSibling.nodeName === 'BR' || /[.!?\-–—"“♪]\s*$/.test(before))) text = text[0].toLowerCase() + text.slice(1);
+  if (!(lang.source === 'en' && /^I\b/.test(text)) && lang.source !== 'de' && (!picked[0].previousSibling || picked[0].previousSibling.nodeName === 'BR' || /[.!?\-–—"“¿¡«♪]\s*$/.test(before))) text = text[0].toLowerCase() + text.slice(1);
   const card = $('card'); card.textContent = ''; card.append(el('div', 'head', text), el('div', 'main', '…'));
-  addRu(card, cue.ru, []); place(picked);
+  addLine(card, cue.tr, ''); place(picked);
   try {
-    const r = await get('/api/translate?' + new URLSearchParams({ text, line: cue.t, ru: cue.ru }));
-    const saving = save(r, cue, at); // сохраняем, даже если карточку уже закрыли
+    const r = await get('/api/translate?' + new URLSearchParams({ text, line: cue.t, tr: cue.tr }));
+    const saving = save(r, cue, at); // saved even if the card is already closed
     if (mine !== asked || card.hidden) return;
     card.textContent = '';
     card.append(el('div', 'head', [r.text, r.base && '← ' + r.base, r.ipa && '[' + r.ipa + ']'].filter(Boolean).join('  ')), el('div', 'main', r.main));
     if (r.other) card.append(el('div', 'row', 'also: ' + r.other));
     for (const d of r.dict.slice(0, 3)) { const row = el('div', 'row'); row.append(el('i', '', d.pos), d.terms.join(', ')); card.append(row); }
-    addRu(card, cue.ru, r.marked);
+    addLine(card, cue.tr, r.marked);
     showSaved(card, saving);
     if (r.literal) { const l = el('div', 'line'); l.append(el('span', '', 'Literal translation'), r.literal); card.append(l); }
   } catch (e) {
@@ -308,10 +338,10 @@ async function lookup(picked) {
   }
   place(picked);
 }
-// Каждое переведённое слово сразу попадает в базу для Anki
+// Every translated word goes straight to the word list for Anki
 const post = (u, data) => get(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 const save = (r, cue, at) => post('/api/words', { word: r.base || r.text, form: r.text, ipa: r.base ? '' : r.ipa, translation: r.main,
-  meanings: r.dict.slice(0, 3).map(d => d.pos + ' ' + d.terms.join(', ')).join('\n'), phrase: cue.t, phrase_ru: cue.ru || r.literal, source: heading, video: id, start: cue.s, end: cue.e, at })
+  meanings: r.dict.slice(0, 3).map(d => d.pos + ' ' + d.terms.join(', ')).join('\n'), phrase: cue.t, phrase_translated: cue.tr || r.literal, title: heading, ...lang, video: id, start: cue.s, end: cue.e, at })
   .catch(e => ({ error: e.message }));
 async function showSaved(card, saving) {
   const row = el('div', 'saved'); card.firstChild.after(row);
@@ -319,10 +349,12 @@ async function showSaved(card, saving) {
   if (w.error) { row.textContent = 'Not saved: ' + w.error; return; }
   row.textContent = w.clicks > 1 ? '✓ Already in my words' : '✓ Added to my words';
 }
-function addRu(card, ru, marked) {
-  if (!ru) return;
-  const l = el('div', 'line'); l.append(el('span', '', 'Russian subtitles'));
-  ru.split(/([А-Яа-яЁё]+)/).forEach(s => l.append(marked.includes(s) ? el('mark', '', s) : s));
+function addLine(card, text, marked) {
+  if (!text) return;
+  const l = el('div', 'line'); l.dir = 'auto'; l.append(el('span', '', names[lang.target] + ' subtitles'));
+  // whole word first: "on" must not be found inside "only"
+  const at = marked ? text.search(new RegExp('(?<!\\p{L})' + marked.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\p{L})', 'u')) : -1, i = at < 0 && marked ? text.indexOf(marked) : at;
+  if (i < 0) l.append(text); else l.append(text.slice(0, i), el('mark', '', marked), text.slice(i + marked.length));
   card.append(l);
 }
 function place(picked) {
@@ -334,7 +366,7 @@ function place(picked) {
 }
 function hideCard() { asked++; $('card').hidden = true; document.querySelectorAll('.w.on').forEach(w => w.classList.remove('on')); }
 
-// Управление
+// Controls
 const toggle = () => { if (!v.src) return; if (v.paused) { hideCard(); v.play().catch(() => {}); } else { v.pause(); phraseOn = true; shown = ''; draw(); } };
 const jump = t => { hideCard(); v.currentTime = Math.max(0, t); };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : P.requestFullscreen();

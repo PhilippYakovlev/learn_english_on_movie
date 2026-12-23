@@ -1,4 +1,4 @@
-"""Связь плеера с программой Anki: установка дополнения, запуск, состояние."""
+"""Connection to the Anki app: installs the add-on, starts Anki, keeps its state."""
 import json
 import os
 import shutil
@@ -24,11 +24,11 @@ class Anki:
     def __init__(self, port):
         self.port = port
         self.addon = data_folder() / "addons21" / "learn_english_on_movie"
-        self.seen = 0.0      # когда дополнение отзывалось в последний раз
-        self.due = None      # сколько карточек ждёт повторения
-        self.review = 0.0    # когда попросили открыть повторение
+        self.seen = 0.0      # when the add-on last answered
+        self.due = None      # how many cards are due
+        self.review = 0.0    # when a review was requested
         if self.addon.exists():
-            self.install()   # обновить дополнение вместе с плеером
+            self.install()   # keep the add-on the same version as the player
 
     def install(self):
         self.addon.mkdir(parents=True, exist_ok=True)
@@ -40,21 +40,22 @@ class Anki:
         running = time.monotonic() - self.seen < 15 if self.seen else False
         return {"found": data_folder().exists(), "connected": self.addon.exists(), "running": running, "due": self.due if running else None}
 
-    def poll(self, due, words):
-        self.seen, self.due = time.monotonic(), int(due)
+    def poll(self, data, words, deck):
+        # the count may still be for the deck of the previous language
+        self.seen, self.due = time.monotonic(), int(data["due"]) if data.get("deck", deck) == deck else None
         review = bool(self.review) and time.monotonic() - self.review < 180
         self.review = 0.0
-        return {"words": [{"id": w["id"], "word": w["word"]} for w in words], "review": review}
+        return {"words": words, "deck": deck, "review": review}
 
     def launch(self, front):
-        """Запустить Anki: незаметно в фоне или на переднем плане."""
+        """Starts Anki quietly in the background or in front."""
         if os.environ.get("WORD_PLAYER_NO_ANKI"):
             return
         if sys.platform == "darwin":
             subprocess.Popen(["open"] + ([] if front else ["-g", "-j"]) + ["-a", "Anki"], stderr=subprocess.DEVNULL)
             return
         if self.status()["running"]:
-            return  # окно поднимет дополнение
+            return  # the add-on will raise the window
         local = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Anki/anki.exe"
         exe = shutil.which("anki") or (str(local) if os.name == "nt" and local.exists() else None)
         if exe:

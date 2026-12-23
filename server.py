@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Локальный плеер: английские субтитры, перевод слова по клику.
+"""Local video player: click a subtitle word to translate it.
 
-Запуск: python3 server.py [--open] [папка с видео]
-Папку можно выбрать и на самой странице. Исходные видео и субтитры только
-читаются. Всё своё лежит в ./cache.
+Usage: python3 server.py [--open] [folder with videos]
+The folder and the languages can also be chosen on the page. Videos and subtitles
+are only read. Everything the player creates is in ./cache and ./data.
 """
 import hashlib
 import html
@@ -26,31 +26,31 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import languages
 from anki_link import Anki
-from words import Words
+from words import Words, deck_name
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / "cache"
-WORDS_DB = HERE / "data" / "words.db"  # отдельно от cache: его можно удалять, слова нельзя
+WORDS_DB = HERE / "data" / "words.db"  # not in cache: the cache may be deleted, the words may not
 SETTINGS = CACHE / "settings.json"
 PORT = int(os.environ.get("WORD_PLAYER_PORT", "8765"))
-KEEP_VIDEOS = 3    # сколько подготовленных серий держать на диске
-MAX_VIDEOS = 500   # больше из одной папки не показываем
-SCAN_SECONDS = 5   # сколько искать видео во вложенных папках
+KEEP_VIDEOS = 3    # how many prepared videos to keep on disk
+MAX_VIDEOS = 500   # show no more than this from one folder
+SCAN_SECONDS = 5   # how long to look for videos in subfolders
 SKIP_DIRS = {"Library", "node_modules", "Windows", "Program Files", "Program Files (x86)", "AppData"}
 BUNDLES = {".app", ".photoslibrary", ".imovielibrary", ".fcpbundle", ".bundle", ".framework"}
 VIDEO_EXT = {".mp4", ".mkv", ".m4v", ".mov"}
-LANGS = {"en": "en", "eng": "en", "english": "en", "ru": "ru", "rus": "ru", "russian": "ru"}
 
 
 def tool(name):
-    """ffmpeg из PATH или из обычных мест: при запуске двойным щелчком PATH бывает урезан."""
+    """ffmpeg from PATH or the usual places: PATH can be short after a double-click start."""
     places = [HERE, HERE / "bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
     return shutil.which(name) or next(
         (hit for p in places if (hit := shutil.which(name, path=str(p)))), None)
 
 
-# Python с python.org не видит системные сертификаты macOS, поэтому указываем их явно
+# Python from python.org does not see the macOS certificates, so name them explicitly
 TLS = ssl.create_default_context(cafile="/etc/ssl/cert.pem" if os.path.exists("/etc/ssl/cert.pem") else None)
 TEXT_SUBS = {"mov_text", "subrip", "ass", "ssa", "webvtt"}
 
@@ -75,12 +75,12 @@ man men|woman women|child children|foot feet|tooth teeth|mouse mice|wolf wolves|
             IRREGULAR.setdefault(form, base)
 
 lock = threading.Lock()
-jobs = {}      # id -> "working" | "ready" | текст ошибки
-library = {}   # id -> описание серии
-probed = {}    # id -> дорожки файла
+jobs = {}      # id -> "working" | "ready" | error text
+library = {}   # id -> video description
+probed = {}    # id -> tracks of the file
 
 
-# ---------- серии ----------
+# ---------- videos ----------
 
 def probe(path):
     out = subprocess.run(
@@ -90,28 +90,41 @@ def probe(path):
     return json.loads(out)["streams"]
 
 
-def pick(streams, kind, lang):
-    for s in streams:
-        if s["codec_type"] == kind and s.get("tags", {}).get("language", "").startswith(lang):
-            if kind != "subtitle" or s["codec_name"] in TEXT_SUBS:
-                return s
-    return None
+def tracks(streams, kind):
+    """First track of each language. Untagged subtitle tracks are under an empty string."""
+    found = {}
+    for t in streams:
+        if t["codec_type"] == kind and (kind != "subtitle" or t["codec_name"] in TEXT_SUBS):
+            found.setdefault(languages.from_tag(t.get("tags", {}).get("language")), t)
+    return found
+
+
+def settings():
+    try:
+        data = json.loads(SETTINGS.read_text("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(**changes):
+    SETTINGS.write_text(json.dumps({**settings(), **changes}, ensure_ascii=False), "utf-8")
+
+
+def pair():
+    """The language being learned and the language to translate into."""
+    data = settings()
+    source, target = data.get("source", "en"), data.get("target", "ru")
+    return (source, target) if source in languages.LANGUAGES and target in languages.LANGUAGES else ("en", "ru")
 
 
 def library_folder():
-    try:
-        folder = json.loads(SETTINGS.read_text("utf-8"))["folder"]
-        return Path(folder) if Path(folder).is_dir() else None
-    except (OSError, ValueError, KeyError):
-        return None
-
-
-def save_folder(folder):
-    SETTINGS.write_text(json.dumps({"folder": str(folder)}, ensure_ascii=False), "utf-8")
+    folder = settings().get("folder")
+    return Path(folder) if folder and Path(folder).is_dir() else None
 
 
 def find_videos(folder):
-    """Видео в папке и вложенных: сначала ближние. Поиск ограничен по времени, чтобы не зависать на целом диске."""
+    """Videos in the folder and below, nearest first. Time-limited, so a whole disk does not hang the player."""
     out, queue, deadline = [], deque([str(folder)]), time.monotonic() + SCAN_SECONDS
     while queue:
         if time.monotonic() > deadline or len(out) >= MAX_VIDEOS:
@@ -142,11 +155,17 @@ def describe(path, alone):
         video = next(s for s in streams if s["codec_type"] == "video")
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, StopIteration):
         return None
-    side = sidecars(path, alone)
     return {"id": key, "path": path, "title": title(path), "folder": path.parent.name, "video": video,
-            "audio": pick(streams, "audio", "en") or next((s for s in streams if s["codec_type"] == "audio"), None),
-            "en": pick(streams, "subtitle", "en") or side.get("en"),
-            "ru": pick(streams, "subtitle", "ru") or side.get("ru")}
+            "audio": tracks(streams, "audio"), "subs": {**sidecars(path, alone), **tracks(streams, "subtitle")}}
+
+
+def source_subs(item, source):
+    """Subtitles in the language being learned; unlabelled ones are given the benefit of the doubt."""
+    return item["subs"].get(source) or item["subs"].get("") or (source != "en" and languages.LANGUAGES[source][2] and item["subs"].get("latin")) or None
+
+
+def audio_track(item, source):
+    return item["audio"].get(source) or next(iter(sorted(item["audio"].values(), key=lambda t: t["index"])), None)
 
 
 def scan():
@@ -163,7 +182,7 @@ def scan():
     return items, complete
 
 
-# ---------- субтитры отдельным файлом ----------
+# ---------- subtitle files next to the video ----------
 
 def read_text(path):
     raw = path.read_bytes()
@@ -176,24 +195,27 @@ def read_text(path):
 
 
 def sidecar_lang(path, rest):
-    """Язык .srt: по пометке в имени (movie.en.srt), иначе по самому тексту."""
+    """Language of an .srt file: from its name (movie.en.srt), otherwise from the text itself."""
     tokens = [t for t in re.split(r"[^a-z]+", rest.lower()) if t]
-    for t in tokens:
-        if t in LANGS:
-            return LANGS[t]
+    for n, t in enumerate(tokens):
+        # two letters may be an ordinary word, so they count only at the end; "hi" there means "hearing impaired"
+        if t in languages.TAGS and (len(t) > 2 or n == len(tokens) - 1) and t != "hi":
+            return languages.TAGS[t]
     if set(tokens) - {"forced", "sdh", "hi", "cc", "full"}:
-        return None  # другой язык или двуязычный файл
+        return None  # unknown label, for example a bilingual file
     text = re.sub(r"<[^>]+>|\{\\[^}]*\}", "", read_text(path))
-    ru, latin = len(re.findall("[а-яё]", text, re.I)), len(re.findall("[a-z]", text, re.I))
-    if ru > 3 * latin:
-        return "ru"
-    # английский отличаем от других языков на латинице по самым частым словам
+    cyrillic, latin = len(re.findall("[\u0400-\u04ff]", text)), len(re.findall("[a-z]", text, re.I))
+    if cyrillic > 3 * latin:
+        return "uk" if re.search("[\u0456\u0457\u0454\u0491]", text, re.I) else "ru"
+    if latin <= 20 * cyrillic:
+        return None
+    # English differs from other Latin-script languages by its most common words
     common = len(re.findall(r"\b(?:the|you|and|is|what|that)\b", text, re.I))
-    return "en" if latin > 20 * ru and common > 0.03 * len(re.findall(r"\w+", text)) else None
+    return "en" if common > 0.03 * len(re.findall(r"\w+", text)) else "latin"
 
 
 def sidecars(path, alone):
-    """.srt рядом с видео; если видео в папке одно, подходят любые имена и папка Subs."""
+    """.srt files next to the video. If it is the only video there, any name and a Subs folder will do."""
     found = {}
     try:
         files = [f for f in path.parent.iterdir() if f.suffix.lower() == ".srt"]
@@ -213,7 +235,7 @@ def sidecars(path, alone):
     return found
 
 
-# ---------- выбор папки ----------
+# ---------- choosing a folder ----------
 
 def browse(where):
     home = Path.home()
@@ -253,18 +275,20 @@ def title(path):
     return f"{m[1].replace('.', ' ')} · {int(m[2])}×{int(m[3]):02d} · {name.replace('.', ' ')}".rstrip(" ·")
 
 
-def video_file(key):
-    return CACHE / f"{key}.mp4"
+def video_file(item, source):
+    track = audio_track(item, source)
+    return CACHE / f"{item['id']}-{track['index'] if track else 0}.mp4"
 
 
-def prepare(item):
-    """Копия серии с одной английской звуковой дорожкой: Chrome не умеет переключать дорожки."""
-    key, out = item["id"], video_file(item["id"])
+def prepare(item, source):
+    """A copy with one audio track, in the language being learned: browsers cannot switch tracks."""
+    out, audio = video_file(item, source), audio_track(item, source)
+    key = out.name
     part = out.with_suffix(".part")
     cmd = [tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", str(item["path"]), "-map", f"0:{item['video']['index']}"]
-    if item["audio"]:
-        cmd += ["-map", f"0:{item['audio']['index']}"]
-    cmd += ["-c:v", "copy", "-c:a", "copy" if (item["audio"] or {}).get("codec_name") == "aac" else "aac"]
+    if audio:
+        cmd += ["-map", f"0:{audio['index']}"]
+    cmd += ["-c:v", "copy", "-c:a", "copy" if (audio or {}).get("codec_name") == "aac" else "aac"]
     if item["video"]["codec_name"] == "hevc":
         cmd += ["-tag:v", "hvc1"]
     cmd += ["-map_chapters", "-1", "-f", "mp4", str(part)]
@@ -280,26 +304,26 @@ def prepare(item):
             try:
                 p.unlink()
             except OSError:
-                pass  # Windows не удаляет файл, который сейчас открыт
+                pass  # Windows does not delete a file that is open
         jobs[key] = "ready"
     except OSError as e:
         jobs[key] = f"Could not prepare the video: {e}"
 
 
-def start_prepare(item):
-    key = item["id"]
+def start_prepare(item, source):
+    out = video_file(item, source)
+    key = out.name
     with lock:
-        if video_file(key).exists():
-            os.utime(video_file(key))
+        if out.exists():
+            os.utime(out)
             jobs[key] = "ready"
         elif jobs.get(key) != "working":
             jobs[key] = "working"
-            threading.Thread(target=prepare, args=(item,), daemon=True).start()
+            threading.Thread(target=prepare, args=(item, source), daemon=True).start()
         return jobs[key]
 
 
-def read_subs(item, lang):
-    source = item[lang]
+def read_subs(item, source):
     if not source:
         return []
     if "file" in source:
@@ -322,28 +346,29 @@ def read_subs(item, lang):
     return sorted(cues, key=lambda c: c["s"])
 
 
-def subtitles(item):
-    """Английские реплики; к каждой приложен русский текст, который звучит в то же время."""
-    en, ru = read_subs(item, "en"), read_subs(item, "ru")
-    for cue in en:
+def subtitles(item, source, target):
+    """Lines in the language being learned, each with the translated line that is on screen at the same time."""
+    lines, translated = read_subs(item, source_subs(item, source)), read_subs(item, item["subs"].get(target))
+    for cue in lines:
         parts = []
-        for r in ru:
-            common = min(cue["e"], r["e"]) - max(cue["s"], r["s"])
-            if common > 0.35 * min(cue["e"] - cue["s"], r["e"] - r["s"]):
-                parts.append(r["t"])
-        cue["ru"] = "\n".join(parts)
-    return en
+        for t in translated:
+            common = min(cue["e"], t["e"]) - max(cue["s"], t["s"])
+            if common > 0.35 * min(cue["e"] - cue["s"], t["e"] - t["s"]):
+                parts.append(t["t"])
+        cue["tr"] = "\n".join(parts)
+    return lines
 
 
-def clip(item, start, end, at):
-    """Кадр и английский звук реплики для карточки. Без них карточка тоже годится, поэтому ошибки не мешают."""
+def clip(item, source_lang, start, end, at):
+    """A frame and the audio of the line for the card. The card is fine without them, so errors do not matter."""
+    audio = audio_track(item, source_lang)
     start, end = max(0.0, start - 0.2), min(end + 0.3, start + 20)
-    name = "movie-" + hashlib.sha1(f"{item['id']}|{start:.2f}|{at:.1f}".encode()).hexdigest()[:16]
+    name = "movie-" + hashlib.sha1(f"{item['id']}|{source_lang}|{start:.2f}|{at:.1f}".encode()).hexdigest()[:16]
     base = [tool("ffmpeg"), "-v", "error", "-nostdin", "-y"]
     source, made = str(item["path"]), {"image": "", "audio": ""}
     jobs_ = {"image": (name + ".jpg", ["-ss", f"{at:.3f}", "-i", source, "-map", f"0:{item['video']['index']}", "-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "4"])}
-    if item["audio"]:
-        jobs_["audio"] = (name + ".mp3", ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", source, "-map", f"0:{item['audio']['index']}", "-ac", "1", "-b:a", "96k"])
+    if audio:
+        jobs_["audio"] = (name + ".mp3", ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", source, "-map", f"0:{audio['index']}", "-ac", "1", "-b:a", "96k"])
     for kind, (file, args) in jobs_.items():
         out = words.media / file
         try:
@@ -354,10 +379,10 @@ def clip(item, start, end, at):
     return made
 
 
-# ---------- перевод ----------
+# ---------- translation ----------
 
 class Dictionary:
-    """Слова и фразы из Google Переводчика, запасной источник MyMemory; найденное хранится на диске."""
+    """Words and phrases from Google Translate, with MyMemory as a backup. Results are kept on disk."""
 
     def __init__(self):
         self.file = CACHE / "dictionary.json"
@@ -366,17 +391,18 @@ class Dictionary:
         except (OSError, ValueError):
             self.data = {}
 
-    def get(self, text):
-        if text in self.data:
-            return self.data[text]
+    def get(self, text, source, target):
+        key = text if (source, target) == ("en", "ru") else f"{source}|{target}|{text}"
+        if key in self.data:
+            return self.data[key]
         try:
-            res = self.google(text)
+            res = self.google(text, source, target)
         except OSError:
-            # запасной вариант без словарной статьи; на диск не пишем, чтобы позже получить полный ответ
-            res = self.data[text] = self.mymemory(text)
+            # the backup has no dictionary entry; not written to disk, so that a full answer can replace it later
+            res = self.data[key] = self.mymemory(text, source, target)
             return res
         with lock:
-            self.data[text] = res
+            self.data[key] = res
             tmp = self.file.with_suffix(".tmp")
             full = {k: v for k, v in self.data.items() if not v.get("spare")}
             tmp.write_text(json.dumps(full, ensure_ascii=False), "utf-8")
@@ -389,17 +415,18 @@ class Dictionary:
         with urllib.request.urlopen(req, timeout=8, context=TLS) as r:
             return json.load(r)
 
-    def mymemory(self, text):
-        raw = self.fetch("https://api.mymemory.translated.net/get?" + urllib.parse.urlencode({"q": text, "langpair": "en|ru"}))
+    def mymemory(self, text, source, target):
+        raw = self.fetch("https://api.mymemory.translated.net/get?" + urllib.parse.urlencode({"q": text, "langpair": f"{source}|{target}"}))
         main = html.unescape((raw.get("responseData") or {}).get("translatedText") or "").strip()
-        # при ошибке или без перевода сервис возвращает английский текст
-        if str(raw.get("responseStatus")) != "200" or not re.search("[а-яё]", main, re.I):
+        # on an error, or without a translation, the service returns the original text or a warning
+        same = main.lower() == text.lower() and (" " in text or not languages.LANGUAGES[target][2])
+        if str(raw.get("responseStatus")) != "200" or not main or same or main.startswith("MYMEMORY WARNING"):
             raise OSError("the translator did not answer")
         return {"main": main, "ipa": "", "dict": [], "spare": True}
 
-    def google(self, text):
+    def google(self, text, source, target):
         query = urllib.parse.urlencode(
-            [("client", "gtx"), ("sl", "en"), ("tl", "ru"), ("dt", "t"), ("dt", "bd"), ("dt", "rm"), ("dj", "1"), ("q", text)])
+            [("client", "gtx"), ("sl", source), ("tl", target), ("dt", "t"), ("dt", "bd"), ("dt", "rm"), ("dj", "1"), ("q", text)])
         raw = self.fetch("https://translate.googleapis.com/translate_a/single?" + query)
         sentences = raw.get("sentences", [])
         return {"main": "".join(s.get("trans", "") for s in sentences).strip(),
@@ -410,7 +437,7 @@ class Dictionary:
 
 
 def base_forms(word):
-    """Возможные начальные формы: tore → tear, stories → story."""
+    """Possible base forms of an English word: tore → tear, stories → story."""
     if word in IRREGULAR:
         return [IRREGULAR[word]]
     out = []
@@ -435,21 +462,21 @@ def base_forms(word):
 
 
 def same_root(a, b):
-    a, b = a.lower().replace("ё", "е"), b.lower().replace("ё", "е")
+    a, b = a.lower().replace("\u0451", "\u0435"), b.lower().replace("\u0451", "\u0435")
     n = len(os.path.commonprefix([a, b]))
     tail = max(len(a), len(b)) - n
-    # короткие слова (зима, зимой) отличаются только окончанием, у длинных хвост может быть больше
+    # short words may differ only in the ending, long ones may have a longer tail
     return a == b or (n == 3 and tail <= 2) or (n >= 4 and tail <= 4 and n >= 0.55 * min(len(a), len(b)))
 
 
-def translate(text, line, ru):
+def translate(text, line, translated, source, target):
     text = re.sub(r"\s+", " ", text).strip()
     line = re.sub(r"\s+", " ", line).strip()
-    bases = base_forms(text) if " " not in text else []
+    bases = base_forms(text) if source == "en" and " " not in text else []
     with ThreadPoolExecutor(5) as pool:
-        main = pool.submit(dictionary.get, text)
-        extra = [(b, pool.submit(dictionary.get, b)) for b in bases]
-        phrase = pool.submit(dictionary.get, line) if line and line.lower() != text.lower() else None
+        main = pool.submit(dictionary.get, text, source, target)
+        extra = [(b, pool.submit(dictionary.get, b, source, target)) for b in bases]
+        phrase = pool.submit(dictionary.get, line, source, target) if line and line.lower() != text.lower() else None
         res = dict(main.result())
         literal = ""
         try:
@@ -462,26 +489,29 @@ def translate(text, line, ru):
                 found = job.result()
             except OSError:
                 continue
-            # начальная форма настоящая, если у неё есть словарная статья
+            # a base form is real if it has a dictionary entry
             if found["dict"]:
-                # у tore, warned, running глагол важнее, чем «слеза» у tear
+                # for tore, warned, running the verb matters more than the noun "tear"
                 verb = not text.endswith("s")
                 base, res["dict"] = b, sorted(found["dict"], key=lambda d: verb and d["pos"] != "verb")
                 break
-    # значение, которое есть в русской реплике, важнее первого по словарю
-    ru_words = re.findall(r"[а-яё]+", ru, re.I)
+    # a meaning found in the translated line beats the first one in the dictionary
+    line_words = re.findall(r"[^\W\d_]+", translated)
     terms = [res["main"]] + [t for d in res["dict"] for t in d["terms"]]
     hit, marked = "", []
-    if len(text) > 2:
+    if target in languages.SPACELESS:
+        hit = next((t for t in terms if t and t in translated), "")
+        marked = [hit] if hit else []
+    elif len(text) > 2 or source in languages.SPACELESS:
         for t in terms:
             if t and " " not in t:
-                marked = [w for w in ru_words if same_root(t, w)]
+                marked = [w for w in line_words if same_root(t, w)]
                 if marked:
                     hit = t
                     break
     return {"text": text, "base": base, "ipa": res["ipa"], "main": hit or res["main"],
             "other": res["main"] if hit and hit.lower() != res["main"].lower() else "",
-            "dict": res["dict"], "literal": literal, "marked": marked[:1]}
+            "dict": res["dict"], "literal": literal, "marked": marked[0] if marked else ""}
 
 
 # ---------- HTTP ----------
@@ -505,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def local(self):
-        """Чужие сайты в браузере не должны добираться до этого сервера."""
+        """Other websites in the browser must not reach this server."""
         hosts = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
         origin = self.headers.get("Origin")
         return (self.headers.get("Host") in hosts and self.headers.get("Sec-Fetch-Site") != "cross-site"
@@ -519,12 +549,15 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(body)
             if self.path == "/api/words":
                 item = library.get(data.get("video", ""))
-                media = {"image": "", "audio": ""}  # имена файлов задаёт только сервер
-                if item and not words.has(str(data.get("word", "")).strip()):
-                    media = clip(item, float(data["start"]), float(data["end"]), float(data["at"]))
+                media = {"image": "", "audio": ""}  # only the server names the files
+                source, target = data["source"], data["target"]
+                if source not in languages.LANGUAGES or target not in languages.LANGUAGES:
+                    raise ValueError("Unknown language")
+                if item and not words.has(str(data.get("word", "")).strip(), source, target):
+                    media = clip(item, source, float(data["start"]), float(data["end"]), float(data["at"]))
                 return self.send(words.add({**data, **media}))
             if self.path == "/api/anki/poll":
-                return self.send(anki.poll(data["due"], words.not_in_anki()))
+                return self.send(anki.poll(data, words.not_in_anki(), deck_name(pair()[0])))
             if self.path == "/api/anki/done":
                 words.mark_in_anki(data["ids"])
                 return self.send({"ok": True})
@@ -534,20 +567,29 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/anki/review":
                 anki.start_review()
                 return self.send({"ok": True})
+            if self.path == "/api/languages":
+                if data["source"] not in languages.LANGUAGES or data["target"] not in languages.LANGUAGES:
+                    raise ValueError("Unknown language")
+                if data["source"] == data["target"]:
+                    raise ValueError("Choose two different languages")
+                save_settings(source=data["source"], target=data["target"])
+                anki.due = None
+                return self.send({"ok": True})
             if self.path != "/api/folder":
                 return self.send({"error": "Not found"}, code=404)
             folder = browse(data["path"])["path"]
-            save_folder(folder)
+            save_settings(folder=str(folder))
             self.send({"folder": folder})
         except (OSError, KeyError, ValueError, TypeError, AttributeError, sqlite3.Error) as e:
             self.send({"error": str(e)}, code=400)
 
     def do_GET(self):
-        # саму страницу можно открыть и по ссылке с другого сайта
+        # the page itself may be opened from a link on another site
         if not self.local() and not (self.path == "/" and self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")):
             return self.send({"error": "forbidden"}, code=403)
         url = urllib.parse.urlsplit(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        source, target = pair()
         try:
             if url.path == "/":
                 return self.send((HERE / "player.html").read_bytes(), "text/html; charset=utf-8")
@@ -557,21 +599,23 @@ class Handler(BaseHTTPRequestHandler):
                 folder = library_folder()
                 ready = bool(tool("ffmpeg") and tool("ffprobe"))
                 items, complete = scan() if ready and folder else ([], True)
-                return self.send({"folder": str(folder or ""), "ffmpeg": ready, "limit": not complete,
-                                  "items": [{"id": i["id"], "title": i["title"], "folder": i["folder"], "subs": bool(i["en"])} for i in items]})
+                return self.send({"folder": str(folder or ""), "source": source, "target": target, "chosen": "target" in settings(),
+                                  "languages": [{"code": c, "name": v[0]} for c, v in sorted(languages.LANGUAGES.items(), key=lambda x: x[1][0])],
+                                  "ffmpeg": ready, "limit": not complete,
+                                  "items": [{"id": i["id"], "title": i["title"], "folder": i["folder"], "subs": bool(source_subs(i, source))} for i in items]})
             if url.path == "/api/browse":
                 return self.send(browse(q.get("path", "")))
             if url.path == "/api/phrase":
-                return self.send({"text": dictionary.get(re.sub(r"\s+", " ", q["text"][:500]).strip())["main"]})
+                return self.send({"text": dictionary.get(re.sub(r"\s+", " ", q["text"][:500]).strip(), source, target)["main"]})
             if url.path == "/api/words":
                 return self.send(words.all())
             if url.path == "/words.apkg":
                 ids = {int(i) for i in q["ids"].split(",")} if "ids" in q else None
                 return self.send(words.apkg(ids), "application/octet-stream", name="words.apkg")
             if url.path == "/api/anki":
-                return self.send({**anki.status(), "words": len(words.all())})
+                return self.send({**anki.status(), "words": sum(w["source"] == source for w in words.all())})
             if url.path == "/api/translate":
-                return self.send(translate(q["text"][:200], q.get("line", "")[:500], q.get("ru", "")[:500]))
+                return self.send(translate(q["text"][:200], q.get("line", "")[:500], q.get("tr", "")[:500], source, target))
             item = library.get(q.get("id", ""))
             if not item and url.path in ("/api/prepare", "/api/subs", "/api/title", "/video"):
                 scan()
@@ -579,13 +623,13 @@ class Handler(BaseHTTPRequestHandler):
             if item and url.path == "/api/prepare":
                 if q.get("anki") and anki.status()["connected"] and not anki.status()["running"]:
                     anki.launch(front=False)
-                return self.send({"state": start_prepare(item)})
+                return self.send({"state": start_prepare(item, source)})
             if item and url.path == "/api/title":
                 return self.send({"title": item["title"]})
             if item and url.path == "/api/subs":
-                return self.send(subtitles(item))
-            if item and url.path == "/video" and video_file(item["id"]).exists():
-                return self.send_video(video_file(item["id"]))
+                return self.send(subtitles(item, source, target))
+            if item and url.path == "/video" and video_file(item, q.get("lang", source)).exists():
+                return self.send_video(video_file(item, q.get("lang", source)))
             self.send({"error": "Not found"}, code=404)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
@@ -617,7 +661,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                     left -= len(chunk)
             except OSError:
-                # браузер закрывает соединение при каждой перемотке
+                # the browser closes the connection on every seek
                 self.close_connection = True
 
 
@@ -631,7 +675,7 @@ def running(port):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    # в Windows иначе можно молча занять порт, на котором уже работает другая программа
+    # otherwise Windows may silently share a port with another program
     allow_reuse_address = os.name != "nt"
 
 
@@ -640,7 +684,7 @@ if __name__ == "__main__":
     show = "--open" in sys.argv
     CACHE.mkdir(exist_ok=True)
     if args:
-        save_folder(Path(args[0]).expanduser().resolve())
+        save_settings(folder=str(Path(args[0]).expanduser().resolve()))
     server = None
     for PORT in range(PORT, PORT + 10):
         if running(PORT):
@@ -649,7 +693,7 @@ if __name__ == "__main__":
             server = Server(("127.0.0.1", PORT), Handler)
             break
         except OSError:
-            continue  # порт занят другой программой
+            continue  # the port belongs to another program
     else:
         sys.exit("No free port found")
     address = f"http://127.0.0.1:{PORT}/"

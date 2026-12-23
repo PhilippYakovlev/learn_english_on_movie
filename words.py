@@ -1,7 +1,7 @@
-"""Словарь пользователя: SQLite-база нажатых слов и выгрузка в колоду Anki (.apkg).
+"""Word list: an SQLite database of clicked words and its export as an Anki deck (.apkg).
 
-Колода .apkg это zip-архив, внутри которого лежит SQLite-база в формате Anki.
-Файл собирается стандартной библиотекой, сам Anki для этого не нужен.
+An .apkg deck is a zip archive with an SQLite database in Anki's format inside.
+It is built with the standard library, so Anki itself is not needed.
 """
 import hashlib
 import html
@@ -15,40 +15,56 @@ import time
 import zipfile
 from contextlib import closing
 
-DECK_ID, MODEL_ID = 1766476800001, 1766476800003  # постоянные: Anki узнаёт колоду при повторном импорте
-DECK = "English from Movies"
-FIELDS = ["Word", "Transcription", "Phrase", "Translation", "Meanings", "PhraseRu", "Source", "Image", "Audio"]
+import languages
+
+DECK_ID, MODEL_ID = 1766476800001, 1766476800003  # constant, so Anki recognizes them when a deck is imported again
+FIELDS = ["Word", "Transcription", "Phrase", "Translation", "Meanings", "PhraseTranslation", "Source", "Image", "Audio"]
 FRONT = ('<div class="word">{{Word}}</div><div class="dim">{{Transcription}}</div>'
          '<div class="phrase">{{Phrase}}</div>{{Audio}}<div>{{Image}}</div>')
 BACK = ('{{FrontSide}}<hr id="answer"><div class="tr">{{Translation}}</div><div>{{Meanings}}</div>'
-        '<div class="phrase">{{PhraseRu}}</div><div class="dim">{{Source}}</div>')
+        '<div class="phrase">{{PhraseTranslation}}</div><div class="dim">{{Source}}</div>')
 CSS = (".card{font-family:arial;font-size:20px;text-align:center}.word{font-size:32px;font-weight:bold}"
        ".tr{font-size:26px;font-weight:bold}.phrase{margin-top:16px}.card img{max-width:100%;max-height:45vh;border-radius:8px;margin-top:14px}.dim{opacity:.6;font-size:16px;margin-top:6px}")
 
 
+def deck_name(source):
+    return f"{languages.name(source)} from Movies"
+
+
 class Words:
-    COLUMNS = ("word", "form", "ipa", "translation", "meanings", "phrase", "phrase_ru", "source", "image", "audio")
+    COLUMNS = ("word", "source", "target", "form", "ipa", "translation", "meanings", "phrase", "phrase_translated", "title", "image", "audio")
+    TABLE = """CREATE TABLE IF NOT EXISTS words (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,      -- never reused: Anki tells cards apart by it
+        word TEXT NOT NULL COLLATE NOCASE,         -- base form or expression
+        source TEXT NOT NULL, target TEXT NOT NULL, -- language codes, for example en and ru
+        form TEXT NOT NULL,                        -- as it was in the movie
+        ipa TEXT NOT NULL, translation TEXT NOT NULL, meanings TEXT NOT NULL,
+        phrase TEXT NOT NULL, phrase_translated TEXT NOT NULL,
+        title TEXT NOT NULL,                       -- movie or episode
+        image TEXT NOT NULL, audio TEXT NOT NULL,  -- files in the media folder
+        clicks INTEGER NOT NULL DEFAULT 1,
+        added INTEGER NOT NULL,
+        anki INTEGER NOT NULL DEFAULT 0,           -- 1: already sent to Anki
+        UNIQUE (word, source, target))"""
 
     def __init__(self, path):
         self.path = path
         self.media = path.parent / "media"
         self.media.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS words (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,  -- номер удалённого слова не достаётся новому: по нему Anki отличает карточки
-                word TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- начальная форма или выражение
-                form TEXT NOT NULL,                        -- как в фильме
-                ipa TEXT NOT NULL, translation TEXT NOT NULL, meanings TEXT NOT NULL,
-                phrase TEXT NOT NULL, phrase_ru TEXT NOT NULL, source TEXT NOT NULL,
-                image TEXT NOT NULL DEFAULT '', audio TEXT NOT NULL DEFAULT '',  -- файлы в папке media
-                clicks INTEGER NOT NULL DEFAULT 1,
-                added INTEGER NOT NULL,
-                anki INTEGER NOT NULL DEFAULT 0)           -- 1: слово уже передано в Anki
-                """)
             have = [c["name"] for c in db.execute("PRAGMA table_info(words)")]
-            for name, kind in (("anki", "INTEGER NOT NULL DEFAULT 0"), ("image", "TEXT NOT NULL DEFAULT ''"), ("audio", "TEXT NOT NULL DEFAULT ''")):
-                if name not in have:
-                    db.execute(f"ALTER TABLE words ADD COLUMN {name} {kind}")
+            if have and "target" not in have:
+                self.upgrade(db, have)
+            db.execute(self.TABLE)
+
+    def upgrade(self, db, have):
+        """The first versions knew only English and Russian. Everything they saved is kept."""
+        db.execute("ALTER TABLE words RENAME TO old_words")
+        db.execute(self.TABLE)
+        extra = [c if c in have else default for c, default in (("image", "''"), ("audio", "''"), ("anki", "0"))]
+        db.execute(f"""INSERT INTO words (id, word, source, target, form, ipa, translation, meanings, phrase, phrase_translated, title, clicks, added, image, audio, anki)
+            SELECT id, word, 'en', 'ru', form, ipa, translation, meanings, phrase, phrase_ru, source, clicks, added, {", ".join(extra)} FROM old_words""")
+        db.execute("DROP TABLE old_words")
 
     def connect(self):
         db = sqlite3.connect(str(self.path), timeout=10)
@@ -56,21 +72,24 @@ class Words:
         return db
 
     def add(self, item):
-        """Новое слово добавляется, повторное только увеличивает счётчик нажатий."""
+        """Adds a new word. A repeated word only gets its click counter increased."""
         row = [re.sub(r"[ \t]+", " ", str(item.get(c) or "")).strip()[:1000] for c in self.COLUMNS]
-        if not row[0] or not row[3]:
+        if not row[0] or not row[5]:
             raise ValueError("No word or translation")
         with closing(self.connect()) as db, db:
             db.execute(f"""INSERT INTO words ({",".join(self.COLUMNS)}, added) VALUES ({",".join("?" * (len(self.COLUMNS) + 1))})
-                ON CONFLICT(word) DO UPDATE SET clicks = clicks + 1""", row + [int(time.time())])
-            return dict(db.execute("SELECT id, word, clicks FROM words WHERE word = ?", row[:1]).fetchone())
+                ON CONFLICT(word, source, target) DO UPDATE SET clicks = clicks + 1""", row + [int(time.time())])
+            return dict(db.execute("SELECT id, word, clicks FROM words WHERE word = ? AND source = ? AND target = ?", row[:3]).fetchone())
 
-    def has(self, word):
+    def has(self, word, source, target):
         with closing(self.connect()) as db:
-            return db.execute("SELECT 1 FROM words WHERE word = ?", (word,)).fetchone() is not None
+            return db.execute("SELECT 1 FROM words WHERE word = ? AND source = ? AND target = ?", (word, source, target)).fetchone() is not None
 
     def not_in_anki(self):
-        return [w for w in self.all() if not w["anki"]]
+        """New words; "again" marks a spelling already saved for another pair of languages."""
+        with closing(self.connect()) as db:
+            return [{"id": r["id"], "word": r["word"], "again": bool(r["again"])} for r in db.execute(
+                "SELECT id, word, EXISTS (SELECT 1 FROM words o WHERE o.word = w.word AND o.id < w.id) AS again FROM words w WHERE anki = 0 ORDER BY id")]
 
     def mark_in_anki(self, ids):
         with closing(self.connect()) as db, db:
@@ -85,20 +104,28 @@ class Words:
 
 
 def note_fields(w):
-    """Поля карточки: текст экранирован, слово во фразе выделено."""
+    """Card fields: the text is escaped, the word is bold in the phrase."""
     def text(s):
         return html.escape(s, quote=False).replace("\x1f", " ").replace("\n", "<br>")
     phrase = re.sub(r"\s*\n\s*", " ", w["phrase"]) if "\n-" not in w["phrase"] else w["phrase"]
     form = r"\s+".join(re.escape(p) for p in w["form"].split())
     m = re.search(rf"(?<!\w){form}(?!\w)", phrase, re.I) if form else None
     marked = text(phrase) if not m else f"{text(phrase[:m.start()])}<b>{text(m[0])}</b>{text(phrase[m.end():])}"
+    if not m and form and w["source"] in languages.SPACELESS:
+        m = re.search(form, phrase)
     ipa = f"[{w['ipa']}]" if w["ipa"] else ""
-    return [text(w["word"]), text(ipa), marked, text(w["translation"]), text(w["meanings"]), text(w["phrase_ru"]), text(w["source"]),
+    return [text(w["word"]), text(ipa), marked, text(w["translation"]), text(w["meanings"]), text(w["phrase_translated"]), text(w["title"]),
             f'<img src="{w["image"]}">' if w["image"] else "", f'[sound:{w["audio"]}]' if w["audio"] else ""]
+
+
+def deck_id(source):
+    """English keeps the original id, other languages get their own constant one."""
+    return DECK_ID if source == "en" else DECK_ID + 1000000 * (1 + sorted(languages.LANGUAGES).index(source))
 
 
 def build_apkg(words, media):
     now = int(time.time())
+    decks = {deck_id(w["source"]): deck_name(w["source"]) for w in words} or {DECK_ID: deck_name("en")}
     fd, path = tempfile.mkstemp(suffix=".anki2")
     os.close(fd)
     try:
@@ -126,15 +153,16 @@ def build_apkg(words, media):
                 CREATE INDEX ix_notes_csum on notes (csum);""")
             db.execute("INSERT INTO col VALUES (1,?,?,?,11,0,0,0,?,?,?,?,'{}')", (
                 now - now % 86400, now * 1000, now * 1000, json.dumps(CONF), json.dumps({str(MODEL_ID): model(now)}),
-                json.dumps({"1": deck(1, "Default", now), str(DECK_ID): deck(DECK_ID, DECK, now)}), json.dumps({"1": DCONF})))
+                json.dumps({"1": deck(1, "Default", now), **{str(i): deck(i, n, now) for i, n in decks.items()}}), json.dumps({"1": DCONF})))
             for n, w in enumerate(words):
                 fields = note_fields(w)
-                guid = hashlib.sha1(("word-player:" + w["word"].lower()).encode()).hexdigest()[:16]
-                note_id = DECK_ID + 1000 + w["id"]  # постоянный и не повторяется внутри колоды
+                pair = "word-player:" if (w["source"], w["target"]) == ("en", "ru") else f"word-player:{w['source']}:{w['target']}:"
+                guid = hashlib.sha1((pair + w["word"].lower()).encode()).hexdigest()[:16]
+                note_id = DECK_ID + 1000 + w["id"]  # constant and unique
                 csum = int(hashlib.sha1(html.unescape(fields[0]).encode()).hexdigest()[:8], 16)
                 db.execute("INSERT INTO notes VALUES (?,?,?,?,-1,'',?,?,?,0,'')",
                            (note_id, guid, MODEL_ID, w["added"], "\x1f".join(fields), html.unescape(fields[0]), csum))
-                db.execute("INSERT INTO cards VALUES (?,?,?,0,?,-1,0,0,?,0,0,0,0,0,0,0,0,'')", (note_id, note_id, DECK_ID, now, n + 1))
+                db.execute("INSERT INTO cards VALUES (?,?,?,0,?,-1,0,0,?,0,0,0,0,0,0,0,0,'')", (note_id, note_id, deck_id(w["source"]), now, n + 1))
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(path, "collection.anki2")
