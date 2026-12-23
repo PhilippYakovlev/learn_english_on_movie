@@ -93,7 +93,7 @@
   <video id="v" playsinline></video>
   <div id="msg" hidden></div>
   <div id="subs"><div id="before" dir="auto"></div><div id="now" dir="auto"></div><div id="tr" dir="auto"></div></div>
-  <div id="top"><button id="back">← All videos</button><span id="keys">Space: pause and translate · ← →: 5 seconds · ↑: repeat the line · [ ]: speed · F: full screen</span></div>
+  <div id="top"><button id="back">← All videos</button><span id="keys">Space: pause and translate · ← →: 3 seconds · ↑: repeat the line · [ ]: speed · F: full screen</span></div>
   <div id="bar"><button id="play" aria-label="Play or pause">▶</button><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="left"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"><button id="menu" aria-label="Audio, subtitles and speed" aria-expanded="false">⚙</button><button id="full" aria-label="Full screen">⛶</button></div>
   <div id="quest" hidden><div><h2>Review your words first?</h2><p id="questinfo"></p><button class="act go" id="doquest">Review in Anki</button> <button class="act" id="skipquest">Skip and watch</button></div></div>
   <div id="options" hidden><label>Audio <select id="audio"></select></label><label>Subtitles <select id="sub"></select></label><label>Speed <select id="speed"></select></label></div>
@@ -436,7 +436,7 @@ addEventListener('keydown', e => {
   if (P.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   const act = {
     Space: toggle, KeyF: full, Escape: () => { hideCard(); openMenu(false); }, BracketLeft: () => stepSpeed(-1), BracketRight: () => stepSpeed(1),
-    ArrowLeft: () => jump(v.currentTime - 5), ArrowRight: () => jump(v.currentTime + 5),
+    ArrowLeft: () => jump(v.currentTime - 3), ArrowRight: () => jump(v.currentTime + 3),
     ArrowUp: () => { const i = lastCue(v.currentTime); if (i >= 0) { jump(cues[i].s); v.play().catch(() => {}); } },
   }[e.code];
   if (act) { e.preventDefault(); act(); wake(); }
