@@ -48,7 +48,7 @@
   #subs #tr { position: absolute; top: 100%; left: 5%; right: 5%; margin-top: .25em; font-size: clamp(16px, 2.05vw, 36px); line-height: 1.25; color: #f0c36a; white-space: pre-line; }
   .w { pointer-events: auto; cursor: pointer; border-radius: 5px; padding: .04em .06em; margin: 0 -.06em; }
   .w:hover { background: rgba(240,195,106,.32); }
-  .w.known { box-shadow: inset 0 0 0 2px #6fd3ff; background: rgba(111,211,255,.18); }
+  .w.known { color: #8ef0b5; }
   .w.on { background: #f0c36a; color: #16130c; text-shadow: none; }
 
   #card { position: absolute; width: min(440px, 92vw); max-height: 62vh; overflow: auto; padding: 16px 20px 17px; background: #1a1c20; border-radius: 14px; box-shadow: 0 12px 44px rgba(0,0,0,.65); font-size: 17px; }
@@ -344,7 +344,7 @@ function fill(box, i) {
   markKnown(box);
 }
 
-// Words that are already saved get an outline, so they are noticed again in a new context
+// Words that are already saved are colored, so they are noticed again in a new context
 let known = [];
 const norm = s => s.toLowerCase().replace(/’/g, "'");
 const loadKnown = () => get('/api/words').then(all => {

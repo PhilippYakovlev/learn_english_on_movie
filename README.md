@@ -16,8 +16,12 @@ English is only the default. You choose both languages: the one you are learning
 | Miss a word and pause late | Shows the previous line too, and its words are clickable |
 | Keep [Anki](#how-to-set-up-anki-flashcards) open | Adds every clicked word to Anki automatically, with a video frame and the audio of the phrase |
 | Open the ⚙ menu | Lets you choose the audio track, the subtitle track and the speed, from 0.5× to 2× |
-| Meet a word you saved before | Outlines it in the subtitles, so you notice it in a new context |
+| Meet a word you saved before | Shows it in mint color in the subtitles, so you notice it in a new context |
 | Start a new episode | Offers a short optional review of your Anki cards first |
+
+Words you have already saved are shown in mint color in the subtitles of any video, so you recognize them in a new context. In English, saving "make" also colors "makes".
+
+![Subtitles with saved words shown in mint color](docs/saved-words.png)
 
 Every translated word is saved with the phrase it came from, its translation and the episode name. Clicking a word again does not create a duplicate. A word that is already in your Anki collection is not added twice.
 
