@@ -396,6 +396,14 @@ def subtitles(item, track, target):
     return lines
 
 
+def add_bases(lines):
+    """English base forms of the words in each line, so that saved "make" is also marked in "makes"."""
+    for cue in lines:
+        tokens = re.findall(r"[^\W_]+(?:['\u2019\-][^\W_]+)*", cue["t"].lower().replace("\u2019", "'"))
+        cue["bases"] = {t: b for t in tokens if (b := base_forms(t))}
+    return lines
+
+
 def clip(item, source_lang, start, end, at):
     """A frame and the audio of the line for the card. The card is fine without them, so errors do not matter."""
     audio = audio_track(item, source_lang)
@@ -677,7 +685,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"title": item["title"]})
             if item and url.path == "/api/subs":
                 now = choices(item, source, target, sub=q.get("sub"))
-                return self.send(subtitles(item, now["track"], now["target"]))
+                lines = subtitles(item, now["track"], now["target"])
+                return self.send(add_bases(lines) if now["source"] == "en" else lines)
             if item and url.path == "/api/tracks":
                 now = choices(item, source, target, q.get("audio"), q.get("sub"))
                 return self.send({k: v for k, v in now.items() if k != "track"})
