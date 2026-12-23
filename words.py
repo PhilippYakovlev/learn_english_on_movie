@@ -16,7 +16,7 @@ import zipfile
 from contextlib import closing
 
 DECK_ID, MODEL_ID = 1766476800001, 1766476800003  # постоянные: Anki узнаёт колоду при повторном импорте
-DECK = "Английский из фильмов"
+DECK = "English from Movies"
 FIELDS = ["Word", "Transcription", "Phrase", "Translation", "Meanings", "PhraseRu", "Source", "Image", "Audio"]
 FRONT = ('<div class="word">{{Word}}</div><div class="dim">{{Transcription}}</div>'
          '<div class="phrase">{{Phrase}}</div>{{Audio}}<div>{{Image}}</div>')
@@ -59,7 +59,7 @@ class Words:
         """Новое слово добавляется, повторное только увеличивает счётчик нажатий."""
         row = [re.sub(r"[ \t]+", " ", str(item.get(c) or "")).strip()[:1000] for c in self.COLUMNS]
         if not row[0] or not row[3]:
-            raise ValueError("Нет слова или перевода")
+            raise ValueError("No word or translation")
         with closing(self.connect()) as db, db:
             db.execute(f"""INSERT INTO words ({",".join(self.COLUMNS)}, added) VALUES ({",".join("?" * (len(self.COLUMNS) + 1))})
                 ON CONFLICT(word) DO UPDATE SET clicks = clicks + 1""", row + [int(time.time())])
@@ -154,11 +154,11 @@ def deck(deck_id, name, now):
 
 
 def model(now):
-    return {"id": MODEL_ID, "name": "Слово из фильма", "type": 0, "mod": now, "usn": -1, "sortf": 0, "did": DECK_ID,
+    return {"id": MODEL_ID, "name": "Word from a movie", "type": 0, "mod": now, "usn": -1, "sortf": 0, "did": DECK_ID,
             "tags": [], "vers": [], "css": CSS, "req": [[0, "any", [0]]],
             "latexPre": "\\documentclass{article}\\begin{document}", "latexPost": "\\end{document}",
             "flds": [{"name": f, "ord": i, "font": "Arial", "size": 20, "media": [], "rtl": False, "sticky": False} for i, f in enumerate(FIELDS)],
-            "tmpls": [{"name": "Слово", "ord": 0, "qfmt": FRONT, "afmt": BACK, "bqfmt": "", "bafmt": "", "did": None}]}
+            "tmpls": [{"name": "Word", "ord": 0, "qfmt": FRONT, "afmt": BACK, "bqfmt": "", "bafmt": "", "did": None}]}
 
 
 CONF = {"nextPos": 1, "estTimes": True, "activeDecks": [1], "sortType": "noteFld", "timeLim": 0, "sortBackwards": False,

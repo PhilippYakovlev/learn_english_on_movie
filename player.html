@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <meta charset="utf-8">
-<title>Слова в кино</title>
+<title>Learn English on Movie</title>
 <style>
   * { box-sizing: border-box; }
   html { color-scheme: dark; }
@@ -68,14 +68,14 @@
   #msg { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 20px; padding: 10%; }
 </style>
 
-<main id="list"><h1>Что смотрим?</h1><p>Звук и субтитры на английском. Пауза показывает перевод фразы, клик по слову переводит слово.</p>
-  <div id="where" hidden><span id="folder"></span><button id="mywords">Мои слова</button><button id="change">Другая папка</button></div>
-  <div id="items">Ищу видео…</div>
-  <div id="words" hidden><div class="top"><a class="act go" id="anki" href="/words.apkg" download="words.apkg">Скачать для Anki</a><button class="act go" id="connect">Подключить Anki</button><button class="act" id="closewords">К списку видео</button></div><p id="wordsinfo"></p><div id="wordlist"></div></div>
+<main id="list"><h1>What are we watching?</h1><p>English audio and subtitles. Pause to translate the phrase, click a word to translate the word.</p>
+  <div id="where" hidden><span id="folder"></span><button id="mywords">My words</button><button id="change">Change folder</button></div>
+  <div id="items">Looking for videos…</div>
+  <div id="words" hidden><div class="top"><a class="act go" id="anki" href="/words.apkg" download="words.apkg">Download for Anki</a><button class="act go" id="connect">Connect Anki</button><button class="act" id="closewords">Back to videos</button></div><p id="wordsinfo"></p><div id="wordlist"></div></div>
   <div id="pick" hidden>
-    <form id="go"><input id="path" aria-label="Путь к папке" spellcheck="false" autocomplete="off"><button class="act">Перейти</button></form>
+    <form id="go"><input id="path" aria-label="Folder path" spellcheck="false" autocomplete="off"><button class="act">Go</button></form>
     <div id="places"></div><div id="dirs"></div>
-    <button class="act go" id="choose">Выбрать эту папку</button> <button class="act" id="cancel">Отмена</button>
+    <button class="act go" id="choose">Choose this folder</button> <button class="act" id="cancel">Cancel</button>
     <p id="err" role="alert"></p>
   </div></main>
 
@@ -83,18 +83,17 @@
   <video id="v" playsinline></video>
   <div id="msg" hidden></div>
   <div id="subs"><div id="before"></div><div id="now"></div><div id="ru" lang="ru"></div></div>
-  <div id="top"><button id="back">← Все серии</button><span id="keys">Пробел: пауза и перевод фразы · ← →: 5 секунд · ↑: повторить реплику · F: на весь экран</span></div>
-  <div id="bar"><button id="play" aria-label="Пуск или пауза">▶</button><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Перемотка"><span id="left"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Громкость"><button id="full" aria-label="На весь экран">⛶</button></div>
-  <div id="quest" hidden><div><h2>Повторим слова перед серией?</h2><p id="questinfo"></p><button class="act go" id="doquest">Повторить в Anki</button> <button class="act" id="skipquest">Сразу смотреть</button></div></div>
+  <div id="top"><button id="back">← All videos</button><span id="keys">Space: pause and translate · ← →: 5 seconds · ↑: repeat the line · F: full screen</span></div>
+  <div id="bar"><button id="play" aria-label="Play or pause">▶</button><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="left"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"><button id="full" aria-label="Full screen">⛶</button></div>
+  <div id="quest" hidden><div><h2>Review your words first?</h2><p id="questinfo"></p><button class="act go" id="doquest">Review in Anki</button> <button class="act" id="skipquest">Skip and watch</button></div></div>
   <div id="card" hidden></div>
 </section>
 
 <script>
 const $ = id => document.getElementById(id), v = $('v'), P = $('player');
-const POS = { noun: 'сущ.', verb: 'глаг.', adjective: 'прил.', adverb: 'нареч.', pronoun: 'мест.', preposition: 'предл.', conjunction: 'союз', interjection: 'межд.', phrase: 'фраза', abbreviation: 'сокр.' };
 let id = '', heading = '', cues = [], shown = '', drag = null, asked = 0, phraseOn = false, phraseN = 0, idleTimer, session = 0;
 
-const get = async (u, o) => { const r = await fetch(u, o).catch(() => { throw Error('Плеер остановлен. Запустите его ещё раз, затем обновите страницу.'); }), j = await r.json(); if (!r.ok) throw Error(j.error); return j; };
+const get = async (u, o) => { const r = await fetch(u, o).catch(() => { throw Error('The player is not running. Start it again, then reload this page.'); }), j = await r.json(); if (!r.ok) throw Error(j.error); return j; };
 const clock = s => { s = Math.max(0, s | 0); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0; return (h ? h + ':' + String(m).padStart(2, 0) : m) + ':' + String(s % 60).padStart(2, 0); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const titles = {};
@@ -107,25 +106,25 @@ async function showList() {
   await loadList();
 }
 async function loadList() {
-  const box = $('items'); $('pick').hidden = $('words').hidden = true; box.hidden = false; box.textContent = 'Ищу видео…';
+  const box = $('items'); $('pick').hidden = $('words').hidden = true; box.hidden = false; box.textContent = 'Looking for videos…';
   let lib;
   try { lib = await get('/api/library'); } catch (e) { box.textContent = e.message; return; }
   $('where').hidden = !lib.folder; $('folder').textContent = lib.folder;
   if (!lib.ffmpeg) {
-    box.textContent = 'Нужна бесплатная программа ffmpeg, без неё плеер не прочитает видео. ';
+    box.textContent = 'The player needs ffmpeg, a free program, to read videos. ';
     const mac = /Mac/.test(navigator.platform), win = /Win/.test(navigator.platform);
-    box.append(el('br'), 'Установите её в терминале: ', el('code', '', mac ? 'brew install ffmpeg python' : win ? 'winget install ffmpeg' : 'sudo apt install ffmpeg'), el('br'), 'Затем запустите плеер заново.');
+    box.append(el('br'), 'Install it in the terminal: ', el('code', '', mac ? 'brew install ffmpeg python' : win ? 'winget install ffmpeg' : 'sudo apt install ffmpeg'), el('br'), 'Then start the player again.');
     return;
   }
   if (!lib.folder) return browse('');
-  box.textContent = lib.items.length ? '' : lib.limit ? '' : 'В этой папке нет видео MP4, MKV, M4V или MOV.';
+  box.textContent = lib.items.length ? '' : lib.limit ? '' : 'There are no MP4, MKV, M4V or MOV videos in this folder.';
   for (const i of lib.items) {
     const b = el('button'); b.append(el('span', '', i.title));
-    if (!i.subs) { b.className = 'off'; b.disabled = true; b.append(el('small', '', 'нет английских субтитров')); }
-    else if (saved(i.id) > 5) b.append(el('small', '', 'остановились на ' + clock(saved(i.id))));
+    if (!i.subs) { b.className = 'off'; b.disabled = true; b.append(el('small', '', 'no English subtitles')); }
+    else if (saved(i.id) > 5) b.append(el('small', '', 'stopped at ' + clock(saved(i.id))));
     titles[i.id] = i.title; b.onclick = () => { location.hash = i.id; }; box.append(b);
   }
-  if (lib.limit) box.append(el('p', '', 'Папка очень большая, показаны не все видео. Выберите папку поменьше.'));
+  if (lib.limit) box.append(el('p', '', 'This folder is very large, so not all videos are shown. Choose a smaller one.'));
 }
 
 // Мои слова
@@ -134,15 +133,15 @@ async function showWords() {
   $('items').hidden = $('where').hidden = $('pick').hidden = true; $('words').hidden = false; $('wordlist').textContent = '';
   $('anki').hidden = !all?.length || link.connected; $('connect').hidden = !all || !link.found || link.connected; if (!all) return;
   const wait = all.filter(w => !w.anki).length;
-  $('wordsinfo').textContent = !all.length ? 'Пока пусто. Нажмите на слово в фильме, и оно появится здесь.' : 'Слов: ' + all.length + '. '
-    + (!link.connected ? 'Откройте скачанный файл, и Anki добавит карточки. Повторный импорт не создаёт дублей.' : wait ? 'Ещё не в Anki: ' + wait + '. Они добавятся, когда Anki открыта.' : 'Все уже в Anki.');
+  $('wordsinfo').textContent = !all.length ? 'Nothing here yet. Click a word in a movie and it will appear here.' : 'Words: ' + all.length + '. '
+    + (!link.connected ? 'Open the downloaded file and Anki will add the cards. Importing again does not create duplicates.' : wait ? 'Not in Anki yet: ' + wait + '. They will be added while Anki is open.' : 'All of them are in Anki.');
   for (const w of all) {
     const row = el('div', 'word'), head = el('div');
     head.append(el('b', '', w.word), el('span', '', w.translation));
     row.append(head, el('small', '', w.phrase.replace(/\n(?!-)/g, ' ')), el('small', '', w.source)); $('wordlist').append(row);
   }
 }
-$('connect').onclick = async () => { try { await post('/api/anki/connect', {}); await showWords(); $('wordsinfo').textContent = 'Anki подключена. Перезапустите её, если она сейчас открыта: дальше слова будут добавляться сами.'; } catch (e) { $('wordsinfo').textContent = e.message; } };
+$('connect').onclick = async () => { try { await post('/api/anki/connect', {}); await showWords(); $('wordsinfo').textContent = 'Anki is connected. If it is open now, restart it. After that, words are added automatically.'; } catch (e) { $('wordsinfo').textContent = e.message; } };
 $('mywords').onclick = showWords; $('closewords').onclick = loadList;
 
 // Выбор папки
@@ -157,11 +156,11 @@ async function browse(path) {
     here = d.path; $('path').value = here;
     const row = (name, to) => { const b = el('button', '', name); b.onclick = e => { if (e.detail < 2) browse(to); }; return b; }; // второй щелчок двойного клика не должен открыть чужую папку
     $('places').replaceChildren(...d.places.map(p => { const b = row(p.name, p.path); b.className = 'act'; return b; }));
-    $('dirs').replaceChildren(...(d.parent ? [row('↑ На уровень выше', d.parent)] : []), ...d.dirs.map(x => row('📁 ' + x.name, x.path)));
+    $('dirs').replaceChildren(...(d.parent ? [row('↑ Up one level', d.parent)] : []), ...d.dirs.map(x => row('📁 ' + x.name, x.path)));
     $('dirs').scrollTop = 0;
     for (const name of d.videos) $('dirs').append(el('div', 'file', '🎬 ' + name));
-    if (!d.dirs.length && !d.videos.length) $('dirs').append(el('div', 'file', 'Здесь нет ни папок, ни видео'));
-    $('choose').textContent = 'Выбрать папку «' + (here.split(/[\\/]/).filter(Boolean).pop() || here) + '»';
+    if (!d.dirs.length && !d.videos.length) $('dirs').append(el('div', 'file', 'No folders or videos here'));
+    $('choose').textContent = 'Choose “' + (here.split(/[\\/]/).filter(Boolean).pop() || here) + '”';
   } catch (e) { if (mine === browseN) $('err').textContent = e.message; }
   if (mine === browseN) { $('dirs').style.opacity = 1; $('choose').disabled = false; }
 }
@@ -177,15 +176,15 @@ $('choose').onclick = async () => {
 async function open(newId) {
   const mine = ++session;
   id = newId; cues = []; shown = ''; $('now').textContent = $('before').textContent = '';
-  $('list').hidden = true; P.hidden = false; say('Готовлю серию, это несколько секунд…');
+  $('list').hidden = true; P.hidden = false; say('Preparing the video, this takes a few seconds…');
   try {
     const subs = get('/api/subs?id=' + id); subs.catch(() => {});
     let first = true;
     for (;;) {
       const { state } = await get('/api/prepare?id=' + id + (first ? '&anki=1' : '')); first = false;
       if (mine !== session) return;
-      if (state === 'готово') break;
-      if (state !== 'работает') throw Error(state);
+      if (state === 'ready') break;
+      if (state !== 'working') throw Error(state);
       await new Promise(r => setTimeout(r, 500));
     }
     const loaded = await subs;
@@ -203,15 +202,15 @@ async function quest(mine) {
   if (!a?.connected || !a.words || a.due === 0) return;
   let open = true, started = false, finish;
   const closed = new Promise(r => { finish = () => { open = false; $('quest').hidden = true; r(); }; });
-  $('skipquest').textContent = 'Сразу смотреть'; $('doquest').hidden = false; $('quest').hidden = false; $('doquest').focus();
+  $('skipquest').textContent = 'Skip and watch'; $('doquest').hidden = false; $('quest').hidden = false; $('doquest').focus();
   $('skipquest').onclick = finish;
   $('doquest').onclick = async () => {
-    try { await post('/api/anki/review', {}); started = true; $('doquest').hidden = true; $('skipquest').textContent = 'Смотреть серию'; show(); }
+    try { await post('/api/anki/review', {}); started = true; $('doquest').hidden = true; $('skipquest').textContent = 'Watch now'; show(); }
     catch (e) { $('questinfo').textContent = e.message; }
   };
   const show = () => {
     const n = a?.due;
-    $('questinfo').textContent = started ? (n === 0 ? 'Готово, все карточки повторены.' : n ? 'Карточки открыты в Anki. Осталось: ' + n : 'Открываю Anki…') : n ? 'Карточек на сегодня: ' + n : 'Узнаю у Anki, сколько карточек на сегодня…';
+    $('questinfo').textContent = started ? (n === 0 ? 'Done, all cards are reviewed.' : n ? 'The cards are open in Anki. Left: ' + n : 'Opening Anki…') : n ? 'Cards due today: ' + n : 'Asking Anki how many cards are due today…';
   };
   show();
   (async () => {
@@ -226,7 +225,7 @@ async function quest(mine) {
   return closed;
 }
 const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
-v.onerror = () => { if (v.getAttribute('src')) say('Chrome не смог открыть это видео.'); };
+v.onerror = () => { if (v.getAttribute('src')) say('The browser could not play this video.'); };
 
 // Последняя реплика, которая началась к моменту t
 function lastCue(t) { let a = 0, b = cues.length; while (a < b) { const m = (a + b) >> 1; cues[m].s <= t + .02 ? a = m + 1 : b = m; } return a - 1; }
@@ -248,7 +247,7 @@ async function phrase(i) {
   box.textContent = cue ? cue.ru || '…' : '';
   if (!cue || cue.ru) return;
   let text;
-  try { text = (await get('/api/phrase?' + new URLSearchParams({ text: cue.t }))).text; } catch (e) { text = 'Нет перевода: проверьте интернет'; }
+  try { text = (await get('/api/phrase?' + new URLSearchParams({ text: cue.t }))).text; } catch (e) { text = 'No translation: check your internet connection'; }
   if (mine === phraseN) box.textContent = text;
 }
 function fill(box, i) {
@@ -298,31 +297,31 @@ async function lookup(picked) {
     if (mine !== asked || card.hidden) return;
     card.textContent = '';
     card.append(el('div', 'head', [r.text, r.base && '← ' + r.base, r.ipa && '[' + r.ipa + ']'].filter(Boolean).join('  ')), el('div', 'main', r.main));
-    if (r.other) card.append(el('div', 'row', 'также: ' + r.other));
-    for (const d of r.dict.slice(0, 3)) { const row = el('div', 'row'); row.append(el('i', '', POS[d.pos] || d.pos), d.terms.join(', ')); card.append(row); }
+    if (r.other) card.append(el('div', 'row', 'also: ' + r.other));
+    for (const d of r.dict.slice(0, 3)) { const row = el('div', 'row'); row.append(el('i', '', d.pos), d.terms.join(', ')); card.append(row); }
     addRu(card, cue.ru, r.marked);
     showSaved(card, saving);
-    if (r.literal) { const l = el('div', 'line'); l.append(el('span', '', 'Дословно'), r.literal); card.append(l); }
+    if (r.literal) { const l = el('div', 'line'); l.append(el('span', '', 'Literal translation'), r.literal); card.append(l); }
   } catch (e) {
     if (mine !== asked || card.hidden) return;
-    card.querySelector('.main').textContent = 'Нет перевода: проверьте интернет';
+    card.querySelector('.main').textContent = 'No translation: check your internet connection';
   }
   place(picked);
 }
 // Каждое переведённое слово сразу попадает в базу для Anki
 const post = (u, data) => get(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 const save = (r, cue, at) => post('/api/words', { word: r.base || r.text, form: r.text, ipa: r.base ? '' : r.ipa, translation: r.main,
-  meanings: r.dict.slice(0, 3).map(d => (POS[d.pos] || d.pos) + ' ' + d.terms.join(', ')).join('\n'), phrase: cue.t, phrase_ru: cue.ru || r.literal, source: heading, video: id, start: cue.s, end: cue.e, at })
+  meanings: r.dict.slice(0, 3).map(d => d.pos + ' ' + d.terms.join(', ')).join('\n'), phrase: cue.t, phrase_ru: cue.ru || r.literal, source: heading, video: id, start: cue.s, end: cue.e, at })
   .catch(e => ({ error: e.message }));
 async function showSaved(card, saving) {
   const row = el('div', 'saved'); card.firstChild.after(row);
   const w = await saving;
-  if (w.error) { row.textContent = 'Не сохранилось: ' + w.error; return; }
-  row.textContent = w.clicks > 1 ? '✓ Уже в словаре' : '✓ Добавлено в словарь';
+  if (w.error) { row.textContent = 'Not saved: ' + w.error; return; }
+  row.textContent = w.clicks > 1 ? '✓ Already in my words' : '✓ Added to my words';
 }
 function addRu(card, ru, marked) {
   if (!ru) return;
-  const l = el('div', 'line'); l.append(el('span', '', 'В русских субтитрах'));
+  const l = el('div', 'line'); l.append(el('span', '', 'Russian subtitles'));
   ru.split(/([А-Яа-яЁё]+)/).forEach(s => l.append(marked.includes(s) ? el('mark', '', s) : s));
   card.append(l);
 }

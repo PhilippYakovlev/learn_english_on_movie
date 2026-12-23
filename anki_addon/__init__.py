@@ -15,7 +15,9 @@ from aqt import gui_hooks, mw
 from aqt.operations import CollectionOp
 from aqt.qt import QTimer
 
-DECK = "Английский из фильмов"
+DECK = "English from Movies"
+TYPE = "Word from a movie"
+OLD_DECK, OLD_TYPE = "Английский из фильмов", "Слово из фильма"
 SETTINGS = Path(__file__).with_name("player.json")
 busy = False
 
@@ -105,7 +107,24 @@ def finish(reply):
         mw.activateWindow()
 
 
+def rename_old(col):
+    """Русские названия первой версии меняем на английские; карточки и расписание остаются на месте."""
+    deck, kind = col.decks.id_for_name(OLD_DECK), col.models.by_name(OLD_TYPE)
+    if deck and not col.decks.id_for_name(DECK):
+        col.decks.rename(deck, DECK)
+    if kind and not col.models.by_name(TYPE):
+        kind["name"], kind["tmpls"][0]["name"] = TYPE, "Word"
+        col.models.update_dict(kind)
+    return bool(deck or kind)
+
+
+def opened():
+    if rename_old(mw.col):
+        mw.reset()
+    timer.start(2000)
+
+
 timer = QTimer(mw)
 timer.timeout.connect(poll)
-gui_hooks.profile_did_open.append(lambda: timer.start(2000))
+gui_hooks.profile_did_open.append(opened)
 gui_hooks.profile_will_close.append(timer.stop)

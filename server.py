@@ -75,7 +75,7 @@ man men|woman women|child children|foot feet|tooth teeth|mouse mice|wolf wolves|
             IRREGULAR.setdefault(form, base)
 
 lock = threading.Lock()
-jobs = {}      # id -> "работает" | "готово" | текст ошибки
+jobs = {}      # id -> "working" | "ready" | текст ошибки
 library = {}   # id -> описание серии
 probed = {}    # id -> дорожки файла
 
@@ -219,12 +219,12 @@ def browse(where):
     home = Path.home()
     folder = Path(where).expanduser() if where else (library_folder() or home)
     if not folder.is_absolute() or not folder.is_dir():
-        raise ValueError("Такой папки нет")
+        raise ValueError("There is no such folder")
     folder = folder.resolve()
     try:
         entries = [e for e in os.scandir(folder) if not e.name.startswith((".", "$"))]
     except PermissionError:
-        raise ValueError("Система не даёт доступ к этой папке") from None
+        raise ValueError("The system does not allow access to this folder") from None
     dirs, videos = [], []
     for e in entries:
         try:
@@ -236,10 +236,10 @@ def browse(where):
                 videos.append(e.name)
         except OSError:
             continue
-    places = [("Домашняя папка", home), ("Загрузки", home / "Downloads"), ("Фильмы", home / "Movies"), ("Видео", home / "Videos"),
-              ("Диски", Path("/Volumes")), ("Диски", Path("/media"))]
+    places = [("Home", home), ("Downloads", home / "Downloads"), ("Movies", home / "Movies"), ("Videos", home / "Videos"),
+              ("Drives", Path("/Volumes")), ("Drives", Path("/media"))]
     if os.name == "nt":
-        places += [(f"Диск {d}:", Path(f"{d}:\\")) for d in string.ascii_uppercase]
+        places += [(f"Drive {d}:", Path(f"{d}:\\")) for d in string.ascii_uppercase]
     return {"path": str(folder), "parent": str(folder.parent) if folder.parent != folder else "",
             "dirs": sorted(dirs, key=lambda d: d["name"].lower()), "videos": sorted(videos)[:MAX_VIDEOS],
             "places": [{"name": n, "path": str(p)} for n, p in places if p.is_dir()]}
@@ -272,7 +272,7 @@ def prepare(item):
         res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
         if res.returncode:
             part.unlink(missing_ok=True)
-            jobs[key] = "Не удалось подготовить видео: " + res.stderr.strip()[-300:]
+            jobs[key] = "Could not prepare the video: " + res.stderr.strip()[-300:]
             return
         part.replace(out)
         old = sorted(CACHE.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -281,9 +281,9 @@ def prepare(item):
                 p.unlink()
             except OSError:
                 pass  # Windows не удаляет файл, который сейчас открыт
-        jobs[key] = "готово"
+        jobs[key] = "ready"
     except OSError as e:
-        jobs[key] = f"Не удалось подготовить видео: {e}"
+        jobs[key] = f"Could not prepare the video: {e}"
 
 
 def start_prepare(item):
@@ -291,9 +291,9 @@ def start_prepare(item):
     with lock:
         if video_file(key).exists():
             os.utime(video_file(key))
-            jobs[key] = "готово"
-        elif jobs.get(key) != "работает":
-            jobs[key] = "работает"
+            jobs[key] = "ready"
+        elif jobs.get(key) != "working":
+            jobs[key] = "working"
             threading.Thread(target=prepare, args=(item,), daemon=True).start()
         return jobs[key]
 
@@ -394,7 +394,7 @@ class Dictionary:
         main = html.unescape((raw.get("responseData") or {}).get("translatedText") or "").strip()
         # при ошибке или без перевода сервис возвращает английский текст
         if str(raw.get("responseStatus")) != "200" or not re.search("[а-яё]", main, re.I):
-            raise OSError("переводчик не ответил")
+            raise OSError("the translator did not answer")
         return {"main": main, "ipa": "", "dict": [], "spare": True}
 
     def google(self, text):
@@ -535,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
                 anki.start_review()
                 return self.send({"ok": True})
             if self.path != "/api/folder":
-                return self.send({"error": "Не найдено"}, code=404)
+                return self.send({"error": "Not found"}, code=404)
             folder = browse(data["path"])["path"]
             save_folder(folder)
             self.send({"folder": folder})
@@ -586,7 +586,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(subtitles(item))
             if item and url.path == "/video" and video_file(item["id"]).exists():
                 return self.send_video(video_file(item["id"]))
-            self.send({"error": "Не найдено"}, code=404)
+            self.send({"error": "Not found"}, code=404)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except (OSError, KeyError, ValueError, sqlite3.Error, subprocess.CalledProcessError) as e:
@@ -651,7 +651,7 @@ if __name__ == "__main__":
         except OSError:
             continue  # порт занят другой программой
     else:
-        sys.exit("Не нашёл свободный порт")
+        sys.exit("No free port found")
     address = f"http://127.0.0.1:{PORT}/"
     if server:
         for p in CACHE.glob("*.part"):
@@ -659,7 +659,7 @@ if __name__ == "__main__":
         dictionary = Dictionary()
         words = Words(WORDS_DB)
         anki = Anki(PORT)
-        print(f"Плеер работает: {address}\nЧтобы остановить, закройте это окно.", flush=True)
+        print(f"The player is running: {address}\nTo stop it, close this window.", flush=True)
     if show:
         webbrowser.open(address)
     if server:
