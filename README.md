@@ -84,7 +84,7 @@ The repository contains no films or subtitles. Use your own files.
 | Key | Action |
 |---|---|
 | Space | Pause and translate the phrase, or continue |
-| ← → | Jump 3 seconds |
+| ← → | Jump 2 seconds |
 | ↑ | Repeat the current line |
 | [ ] | Slower or faster |
 | F | Full screen |
