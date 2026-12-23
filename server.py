@@ -516,6 +516,11 @@ def translate(text, line, translated, source, target):
 
 # ---------- HTTP ----------
 
+def page_version():
+    """Changes when player.html does, so an open page can tell that the player was updated."""
+    return str((HERE / "player.html").stat().st_mtime_ns)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -529,6 +534,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Page", page_version())
         if name:
             self.send_header("Content-Disposition", f'attachment; filename="{name}"')
         self.end_headers()
@@ -550,6 +556,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/words":
                 item = library.get(data.get("video", ""))
                 media = {"image": "", "audio": ""}  # only the server names the files
+                if "target" not in data:  # a page opened before the player had a choice of languages
+                    data = {**data, "title": data.get("source"), "phrase_translated": data.get("phrase_ru"), **dict(zip(("source", "target"), pair()))}
                 source, target = data["source"], data["target"]
                 if source not in languages.LANGUAGES or target not in languages.LANGUAGES:
                     raise ValueError("Unknown language")

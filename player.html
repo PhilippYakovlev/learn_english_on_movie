@@ -37,6 +37,7 @@
   code { background: #1d1f23; padding: 2px 7px; border-radius: 5px; }
   #list small { color: #9b9a95; font-size: 14px; }
 
+  #updated { position: fixed; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); padding: 9px 18px; background: #f0c36a; color: #16130c; border-radius: 9px; }
   #player { position: fixed; inset: 0; background: #000; overflow: hidden; }
   #player.idle { cursor: none; }
   video { width: 100%; height: 100%; display: block; }
@@ -71,6 +72,7 @@
   #msg { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 20px; padding: 10%; }
 </style>
 
+<button id="updated" hidden>The player was updated. Click to reload the page, you will not lose your place.</button>
 <main id="list"><h1>What are we watching?</h1><p>Click a word in the subtitles to translate it. Pause to translate the whole phrase.</p>
   <div id="langs"><label>I'm learning <select id="source"></select></label><label>Translate into <select id="target"></select></label><span id="langerr" role="alert"></span></div>
   <div id="where" hidden><span id="folder"></span><button id="mywords">My words</button><button id="change">Change folder</button></div>
@@ -97,7 +99,13 @@
 const $ = id => document.getElementById(id), v = $('v'), P = $('player');
 let id = '', heading = '', cues = [], shown = '', drag = null, asked = 0, phraseOn = false, phraseN = 0, idleTimer, session = 0;
 
-const get = async (u, o) => { const r = await fetch(u, o).catch(() => { throw Error('The player is not running. Start it again, then reload this page.'); }), j = await r.json(); if (!r.ok) throw Error(j.error); return j; };
+// The player may be updated while a page is open: then ask to reload it
+let version = '';
+function checkVersion(v) {
+  if (version && v && v !== version) $('updated').hidden = false;
+  version = version || v;
+}
+const get = async (u, o) => { const r = await fetch(u, o).catch(() => { throw Error('The player is not running. Start it again, then reload this page.'); }), j = await r.json(); checkVersion(r.headers.get('X-Page')); if (!r.ok) throw Error(j.error); return j; };
 const clock = s => { s = Math.max(0, s | 0); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0; return (h ? h + ':' + String(m).padStart(2, 0) : m) + ':' + String(s % 60).padStart(2, 0); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const titles = {};
@@ -372,6 +380,7 @@ const jump = t => { hideCard(); v.currentTime = Math.max(0, t); };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : P.requestFullscreen();
 v.onclick = () => $('card').hidden ? toggle() : hideCard();
 v.ondblclick = full; $('play').onclick = toggle; $('full').onclick = full; $('back').onclick = () => { location.hash = ''; };
+$('updated').onclick = () => location.reload();
 $('seek').oninput = e => jump(+e.target.value);
 $('vol').oninput = e => { v.volume = +e.target.value; localStorage.setItem('vol', v.volume); };
 v.volume = +(localStorage.getItem('vol') ?? 1); $('vol').value = v.volume;
