@@ -7,12 +7,13 @@ cd "$(dirname "$0")/.."
 PY_TAG=20261215 PY=3.13.18
 FF=9.1 LAME=3.100
 LAME_SHA=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
+check() { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
 DL=vendor/downloads; mkdir -p $DL
 
 python_for() { # <target> <triple>
   local file=cpython-$PY+$PY_TAG-$2-install_only_stripped.tar.gz base=https://github.com/astral-sh/python-build-standalone/releases/download/$PY_TAG
   [ -f "$DL/$file" ] || curl -fsSL -o "$DL/$file" "$base/${file/+/%2B}"
-  curl -fsSL "$base/SHA256SUMS" | grep " $file\$" | sed "s# .*#  $DL/$file#" | shasum -a 256 -c -
+  curl -fsSL "$base/SHA256SUMS" | grep " $file\$" | sed "s# .*#  $DL/$file#" | check
   rm -rf "vendor/$1/python" && mkdir -p "vendor/$1" && tar -xzf "$DL/$file" -C "vendor/$1"
   # parts of Python the player does not use
   ( cd "vendor/$1/python"
@@ -26,7 +27,7 @@ ffmpeg_mac() { # <target> <arm64|x86_64>: built from source, so it needs nothing
   local out=$PWD/vendor/$1 work=$PWD/vendor/build/$1
   [ -f $DL/ffmpeg-$FF.tar.xz ] || curl -fsSL -o $DL/ffmpeg-$FF.tar.xz https://ffmpeg.org/releases/ffmpeg-$FF.tar.xz
   [ -f $DL/lame-$LAME.tar.gz ] || curl -fsSL -o $DL/lame-$LAME.tar.gz https://downloads.sourceforge.net/project/lame/lame/$LAME/lame-$LAME.tar.gz
-  echo "$LAME_SHA  $DL/lame-$LAME.tar.gz" | shasum -a 256 -c -
+  echo "$LAME_SHA  $DL/lame-$LAME.tar.gz" | check
   rm -rf "$work" && mkdir -p "$work" "$out/bin"
   tar -xf $DL/ffmpeg-$FF.tar.xz -C "$work"; tar -xf $DL/lame-$LAME.tar.gz -C "$work"
   local flags="-arch $2 -mmacosx-version-min=12.0"
@@ -44,7 +45,7 @@ ffmpeg_mac() { # <target> <arm64|x86_64>: built from source, so it needs nothing
 ffmpeg_win() { # ready LGPL build by BtbN, linked from ffmpeg.org
   local file=ffmpeg-n$FF-latest-win64-lgpl-shared-$FF.zip base=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
   curl -fsSL -o "$DL/$file" "$base/$file"
-  curl -fsSL "$base/checksums.sha256" | grep " \*\{0,1\}$file\$" | sed "s# .*#  $DL/$file#" | shasum -a 256 -c -
+  curl -fsSL "$base/checksums.sha256" | grep " \*\{0,1\}$file\$" | sed "s# .*#  $DL/$file#" | check
   rm -rf vendor/build/win "vendor/$1/bin" && mkdir -p vendor/build/win "vendor/$1/bin" && unzip -q "$DL/$file" -d vendor/build/win
   cp vendor/build/win/*/bin/* "vendor/$1/bin/" && rm -f "vendor/$1/bin/ffplay.exe"
 }
