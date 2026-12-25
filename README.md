@@ -4,9 +4,9 @@
 
 A free video player for learning a language from films and TV series. Click a word in the subtitles to see its translation. The film pauses, and the word is saved.
 
-[![Watch the one-minute demo](docs/demo-en.jpg)](https://github.com/PhilippYakovlev/learn_english_on_movie/blob/main/docs/demo-en.mp4)
+[![Watch the one-minute demo](docs/demo-en.jpg)](https://bodhilab.space/experiments/learn-english-on-movie/)
 
-**[▶ Watch the demo, 1 minute](https://github.com/PhilippYakovlev/learn_english_on_movie/blob/main/docs/demo-en.mp4)**
+**[▶ Watch the demo, 1 minute](https://bodhilab.space/experiments/learn-english-on-movie/)**
 
 The video shows the new desktop app with built-in flashcards. Its installers are not published yet. The version below runs in your browser.
 

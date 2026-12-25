@@ -4,9 +4,9 @@
 
 Бесплатный плеер, чтобы учить язык по фильмам и сериалам. Нажмите на слово в субтитрах и увидите перевод. Фильм встанет на паузу, а слово сохранится.
 
-[![Посмотреть ролик на минуту](docs/demo-ru.jpg)](https://github.com/PhilippYakovlev/learn_english_on_movie/blob/main/docs/demo-ru.mp4)
+[![Посмотреть ролик на минуту](docs/demo-ru.jpg)](https://bodhilab.space/ru/experiments/learn-english-on-movie/)
 
-**[▶ Посмотреть ролик, 1 минута](https://github.com/PhilippYakovlev/learn_english_on_movie/blob/main/docs/demo-ru.mp4)**
+**[▶ Посмотреть ролик, 1 минута](https://bodhilab.space/ru/experiments/learn-english-on-movie/)**
 
 В ролике показано новое приложение со встроенными карточками. Его установщики ещё не опубликованы. Версия ниже работает в браузере.
 
