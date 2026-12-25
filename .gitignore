@@ -3,3 +3,6 @@ __pycache__/
 .DS_Store
 data/
 *.apkg
+desktop/vendor/
+desktop/node_modules/
+desktop/dist/

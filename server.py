@@ -4,6 +4,9 @@
 Usage: python3 server.py [--open] [folder with videos]
 The folder and the languages can also be chosen on the page. Videos and subtitles
 are only read. Everything the player creates is in ./cache and ./data.
+
+The desktop app (./desktop) runs the same server with WORD_PLAYER_HOME set: cache and data
+are then in that folder, and the server stops together with the app.
 """
 import hashlib
 import html
@@ -28,11 +31,14 @@ from pathlib import Path
 
 import languages
 from anki_link import Anki
-from words import Words, deck_name
+from cards import Cards
+from words import MEDIA_NAME, Words, deck_name
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache"
-WORDS_DB = HERE / "data" / "words.db"  # not in cache: the cache may be deleted, the words may not
+APP = bool(os.environ.get("WORD_PLAYER_HOME"))
+HOME = Path(os.environ["WORD_PLAYER_HOME"]) if APP else HERE
+CACHE = HOME / "cache"
+WORDS_DB = HOME / "data" / "words.db"  # not in cache: the cache may be deleted, the words may not
 SETTINGS = CACHE / "settings.json"
 PORT = int(os.environ.get("WORD_PLAYER_PORT", "8765"))
 KEEP_VIDEOS = 3    # how many prepared videos to keep on disk
@@ -45,6 +51,8 @@ VIDEO_EXT = {".mp4", ".mkv", ".m4v", ".mov"}
 
 def tool(name):
     """ffmpeg from PATH or the usual places: PATH can be short after a double-click start."""
+    if os.environ.get("WORD_PLAYER_BIN"):
+        return shutil.which(name, path=os.environ["WORD_PLAYER_BIN"])
     places = [HERE, HERE / "bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
     return shutil.which(name) or next(
         (hit for p in places if (hit := shutil.which(name, path=str(p)))), None)
@@ -424,6 +432,37 @@ def clip(item, source_lang, start, end, at):
     return made
 
 
+thumbs = threading.Semaphore(2)
+
+
+def thumbnail(item):
+    """A small frame for the list of videos."""
+    out = CACHE / "thumbs" / f"{item['id']}.jpg"
+    with thumbs:
+        for at in ("240", "20", "0"):  # a short video has no fourth minute
+            if out.exists():
+                break
+            out.parent.mkdir(exist_ok=True)
+            subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-ss", at, "-i", str(item["path"]), "-map", f"0:{item['video']['index']}",
+                            "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", "-map_metadata", "-1", str(out)], capture_output=True, timeout=30)
+    return out.read_bytes()
+
+
+def old_players():
+    """Folders of the browser version in the home folder, to offer their words in the app.
+    Documents, Desktop and similar are skipped: macOS would ask for access to them."""
+    found = []
+    for folder in Path.home().iterdir():
+        db = folder / "data" / "words.db"
+        try:
+            if folder.name not in ("Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public") and not folder.name.startswith(".") \
+                    and db.is_file() and (folder / "player.html").is_file():
+                found.append(db)
+        except OSError:
+            continue
+    return found
+
+
 # ---------- translation ----------
 
 class Dictionary:
@@ -622,6 +661,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/anki/review":
                 anki.start_review()
                 return self.send({"ok": True})
+            if self.path == "/api/cards/answer":
+                cards.answer(int(data["id"]), int(data["rating"]), int(data["reps"]))
+                return self.send(cards.next(pair()[0], int(data.get("extra", 0))))
+            if self.path == "/api/cards/hide":
+                cards.hide(int(data["id"]), bool(data["hidden"]))
+                return self.send(cards.next(pair()[0], int(data.get("extra", 0))))
+            if self.path == "/api/import":
+                added = 0
+                for db in old_players() if APP and data["yes"] else []:
+                    added += words.copy_from(db)
+                    try:  # the same languages and folder as there
+                        old = json.loads((db.parent.parent / "cache" / "settings.json").read_text("utf-8"))
+                        save_settings(**{k: old[k] for k in ("source", "target", "folder") if k in old and (k != "folder" or not library_folder())})
+                    except (OSError, ValueError):
+                        pass
+                save_settings(imported=True)
+                return self.send({"added": added})
             if self.path == "/api/languages":
                 if data["source"] not in languages.LANGUAGES or data["target"] not in languages.LANGUAGES:
                     raise ValueError("Unknown language")
@@ -665,7 +721,15 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/phrase":
                 return self.send({"text": dictionary.get(re.sub(r"\s+", " ", q["text"][:500]).strip(), source, target)["main"]})
             if url.path == "/api/words":
-                return self.send(words.all())
+                off = set(cards.hidden())
+                return self.send([{**w, "hidden": w["id"] in off} for w in words.all()])
+            if url.path == "/api/cards":
+                return self.send(cards.next(source, int(q.get("extra", 0))))
+            if url.path == "/api/import":  # words of the browser version, offered once
+                count = 0 if not APP or settings().get("imported") else sum(words.count_in(db) for db in old_players())
+                return self.send({"words": count})
+            if url.path.startswith("/media/") and MEDIA_NAME.fullmatch(url.path[7:]):
+                return self.send((words.media / url.path[7:]).read_bytes(), "image/jpeg" if url.path.endswith("jpg") else "audio/mpeg")
             if url.path == "/words.apkg":
                 ids = {int(i) for i in q["ids"].split(",")} if "ids" in q else None
                 return self.send(words.apkg(ids), "application/octet-stream", name="words.apkg")
@@ -674,13 +738,15 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/translate":
                 return self.send(translate(q["text"][:200], q.get("line", "")[:500], q.get("tr", "")[:500], source, target))
             item = library.get(q.get("id", ""))
-            if not item and url.path in ("/api/prepare", "/api/subs", "/api/title", "/api/tracks", "/video"):
+            if not item and url.path in ("/api/prepare", "/api/subs", "/api/title", "/api/tracks", "/api/thumb", "/video"):
                 scan()
                 item = library.get(q.get("id", ""))
             if item and url.path == "/api/prepare":
                 if q.get("anki") and anki.status()["connected"] and not anki.status()["running"]:
                     anki.launch(front=False)
                 return self.send({"state": start_prepare(item, source, q.get("audio"))})
+            if item and url.path == "/api/thumb":
+                return self.send(thumbnail(item), "image/jpeg")
             if item and url.path == "/api/title":
                 return self.send({"title": item["title"]})
             if item and url.path == "/api/subs":
@@ -695,7 +761,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send({"error": "Not found"}, code=404)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
-        except (OSError, KeyError, ValueError, sqlite3.Error, subprocess.CalledProcessError) as e:
+        except (OSError, KeyError, ValueError, sqlite3.Error, subprocess.SubprocessError) as e:
             self.send({"error": str(e)}, code=502)
 
     def send_video(self, path):
@@ -744,12 +810,12 @@ class Server(ThreadingHTTPServer):
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a != "--open"]
     show = "--open" in sys.argv
-    CACHE.mkdir(exist_ok=True)
+    CACHE.mkdir(parents=True, exist_ok=True)
     if args:
         save_settings(folder=str(Path(args[0]).expanduser().resolve()))
     server = None
     for PORT in range(PORT, PORT + 10):
-        if running(PORT):
+        if not APP and running(PORT):
             break
         try:
             server = Server(("127.0.0.1", PORT), Handler)
@@ -764,7 +830,11 @@ if __name__ == "__main__":
             p.unlink()
         dictionary = Dictionary()
         words = Words(WORDS_DB)
-        anki = Anki(PORT)
+        cards = Cards(words)
+        anki = Anki(PORT, enabled=not APP)  # the add-on in Anki belongs to the browser version
+        if APP:
+            # the app holds the other end of stdin: when it is gone, even after a crash, stop too
+            threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
         print(f"The player is running: {address}\nTo stop it, close this window.", flush=True)
     if show:
         webbrowser.open(address)

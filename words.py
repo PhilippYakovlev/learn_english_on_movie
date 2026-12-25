@@ -9,11 +9,13 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
 import tempfile
 import time
 import zipfile
 from contextlib import closing
+from pathlib import Path
 
 import languages
 
@@ -25,6 +27,9 @@ BACK = ('{{FrontSide}}<hr id="answer"><div class="tr">{{Translation}}</div><div>
         '<div class="phrase">{{PhraseTranslation}}</div><div class="dim">{{Source}}</div>')
 CSS = (".card{font-family:arial;font-size:20px;text-align:center}.word{font-size:32px;font-weight:bold}"
        ".tr{font-size:26px;font-weight:bold}.phrase{margin-top:16px}.card img{max-width:100%;max-height:45vh;border-radius:8px;margin-top:14px}.dim{opacity:.6;font-size:16px;margin-top:6px}")
+
+
+MEDIA_NAME = re.compile(r"movie-[0-9a-f]{16}\.(?:jpg|mp3)")
 
 
 def deck_name(source):
@@ -98,6 +103,38 @@ class Words:
     def all(self):
         with closing(self.connect()) as db:
             return [dict(r) for r in db.execute("SELECT * FROM words ORDER BY id DESC")]
+
+    @staticmethod
+    def count_in(path):
+        """How many words another player folder has."""
+        try:
+            with closing(sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)) as db:
+                return db.execute("SELECT count(*) FROM words").fetchone()[0]
+        except sqlite3.Error:
+            return 0
+
+    def copy_from(self, path):
+        """Adds the words of another player folder, with their frames and audio. That folder is only read."""
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "words.db"
+            with closing(sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)) as src, closing(sqlite3.connect(str(copy))) as dst:
+                src.backup(dst)
+            theirs = Words(copy).all()  # also understands the first versions of the database
+        added = 0
+        with closing(self.connect()) as db, db:
+            taken = {r[0] for r in db.execute("SELECT id FROM words")}
+            for w in theirs:
+                for kind in ("image", "audio"):
+                    file = Path(path).parent / "media" / w[kind]
+                    if not MEDIA_NAME.fullmatch(w[kind]) or not file.is_file():
+                        w[kind] = ""
+                    elif not (self.media / w[kind]).exists():
+                        shutil.copyfile(file, self.media / w[kind])
+                if w["id"] in taken:
+                    w["id"] = None
+            for w in sorted(theirs, key=lambda w: (w["id"] is None, w["id"])):  # first the free numbers, then new ones after them
+                added += db.execute(f"INSERT OR IGNORE INTO words ({','.join(w)}) VALUES ({','.join('?' * len(w))})", list(w.values())).rowcount
+        return added
 
     def apkg(self, ids=None):
         return build_apkg(sorted((w for w in self.all() if ids is None or w["id"] in ids), key=lambda w: w["id"]), self.media)

@@ -21,23 +21,27 @@ def data_folder():
 
 
 class Anki:
-    def __init__(self, port):
-        self.port = port
+    def __init__(self, port, enabled=True):
+        self.port, self.enabled = port, enabled
         self.addon = data_folder() / "addons21" / "learn_english_on_movie"
         self.seen = 0.0      # when the add-on last answered
         self.woken = float("-inf")  # when the player last started Anki by itself
         self.due = None      # how many cards are due
         self.review = 0.0    # when a review was requested
-        if self.addon.exists():
+        if enabled and self.addon.exists():
             self.install()   # keep the add-on the same version as the player
 
     def install(self):
+        if not self.enabled:
+            raise ValueError("Use Export for Anki instead")
         self.addon.mkdir(parents=True, exist_ok=True)
         for f in ("__init__.py", "manifest.json"):
             shutil.copyfile(HERE / "anki_addon" / f, self.addon / f)
         (self.addon / "player.json").write_text(json.dumps({"port": self.port}), "utf-8")
 
     def status(self):
+        if not self.enabled:
+            return {"found": False, "connected": False, "running": False, "due": None}
         running = time.monotonic() - self.seen < 15 if self.seen else False
         return {"found": data_folder().exists(), "connected": self.addon.exists(), "running": running, "due": self.due if running else None}
 
