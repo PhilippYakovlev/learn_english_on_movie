@@ -1,0 +1,46 @@
+# Builds the Windows installer, installs it and uses the app on a real Windows
+name: Windows app
+on:
+  push:
+    branches: [feat/desktop-app]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: scripts/vendor.sh win-x64
+      - name: Unit tests with the Python from the app
+        run: vendor/win-x64/python/python.exe -X utf8 -m unittest discover -s ../tests
+      - run: npm run win
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist/*.exe | Select-Object -First 1
+          Start-Process $exe.FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Learn English on Movie.exe' | Select-Object -First 1
+          if (-not $app) { throw 'The app was not installed' }
+          "APP_EXE=$($app.FullName)" >> $env:GITHUB_ENV
+      - name: Use the app
+        run: node test/app.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: desktop/test/shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: desktop/dist/*.exe
+          compression-level: 0

@@ -40,21 +40,9 @@ To use another track in one video, open the ⚙ menu in the player. The player r
 
 Base forms of words, such as "tear" for "tore", are found for English only. In other languages the word is saved as it appears in the subtitles. The buttons and messages of the player are in English.
 
-## Flashcards inside the player
+## How to install
 
-Every word you click becomes a flashcard with the phrase, its original sound and the video frame. Open **Cards** and press **Review**, or accept the offer before a new episode. Try to remember the translation, press Space, then rate yourself: Again, Hard, Good or Easy (keys 1 to 4). The player shows the word again just before you are likely to forget it. It uses FSRS-6, the scheduling algorithm Anki uses, and adds up to 20 new words a day.
-
-If you prefer Anki, nothing changes: connect it as described [below](#how-to-set-up-anki-flashcards), and the offer before an episode opens Anki instead.
-
-## Desktop app
-
-The app for macOS and Windows contains everything the player needs, including Python and ffmpeg. It keeps its own word list. If the browser version is in your home folder, the app offers once to copy its words. In the app, words go to Anki through **Words → Export for Anki**; the live connection to Anki works only in the browser version.
-
-To build it on a Mac: `cd desktop && npm install && npm run vendor && npm run mac && npm run win`
-
-## How to install the browser version
-
-You need Python 3.8 or newer and ffmpeg. There are no Python packages to install.
+You need Python 3.8 or newer and ffmpeg. For flashcards you also need [Anki](#how-to-set-up-anki-flashcards). There are no Python packages to install.
 
 1. Install Python and ffmpeg:
    - **macOS** (with [Homebrew](https://brew.sh)): `brew install ffmpeg python`
@@ -74,7 +62,7 @@ The player has been tested on macOS with Chrome. Windows and Linux launchers are
 [Anki](https://apps.ankiweb.net) is a separate free program that shows you flashcards at the right time to remember them. The player does not include it, so install it first.
 
 1. Download Anki for your computer from [apps.ankiweb.net](https://apps.ankiweb.net), install it and open it once.
-2. In the player, open **Words** and press **Connect Anki**. This puts a small add-on from the `anki_addon` folder into Anki.
+2. In the player, open **My words** and press **Connect Anki**. This puts a small add-on from the `anki_addon` folder into Anki.
 3. Close Anki and open it again.
 4. Play an episode and click a word you don't know. Within a few seconds the card appears in the Anki deck "English from Movies".
 
@@ -84,7 +72,7 @@ The player has been tested on macOS with Chrome. Windows and Linux launchers are
 
 **If Anki is closed**, clicked words wait in the player and are added the next time Anki opens. On macOS the player starts Anki in the background when you open an episode or save a word.
 
-**Without the add-on**, open **Words**, press **Export for Anki** and open the downloaded `words.apkg` file in Anki.
+**Without the add-on**, open **My words**, press **Download for Anki** and open the downloaded `words.apkg` file in Anki.
 
 The connection has been tested with Anki 26.11 on macOS.
 
@@ -118,7 +106,7 @@ Yes. Choose it in **I'm learning**. The video needs subtitles in that language. 
 
 ### Do I need Anki to use the player?
 
-No. Watching, translation and the saved word list work without Anki. The player has its own [flashcards](#flashcards-inside-the-player).
+No. Watching, translation and the saved word list work without Anki. You need it only for flashcards and the review before an episode.
 
 ### Where are my words stored?
 
@@ -143,8 +131,6 @@ No. It makes a temporary copy with one audio track in the `cache` folder and kee
 | `server.py` | Local web server: finds videos, reads subtitles with ffmpeg, translates words |
 | `languages.py` | Languages the player knows |
 | `words.py` | SQLite word list and Anki deck export |
-| `cards.py` | Built-in flashcards and their schedule |
-| `desktop/` | The app for macOS and Windows |
 | `anki_link.py`, `anki_addon/` | Connection to Anki and the Anki add-on |
 | `player.html` | The player page |
 | `start.command`, `start.bat` | Launchers |

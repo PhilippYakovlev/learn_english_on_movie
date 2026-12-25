@@ -14,16 +14,48 @@
     "mac": "electron-builder --mac --arm64 --x64 --publish never",
     "win": "electron-builder --win --x64 --publish never"
   },
-  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.66.1"
+  },
   "build": {
     "appId": "com.philippyakovlev.learn-english-on-movie",
     "copyright": "MIT License, PhilippYakovlev",
-    "files": ["main.js", "preload.js", "package.json"],
-    "electronLanguages": ["en", "en-US"],
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "en",
+      "en-US"
+    ],
     "extraResources": [
-      { "from": "..", "to": "player", "filter": ["server.py", "words.py", "cards.py", "languages.py", "anki_link.py", "player.html", "LICENSE"] },
-      { "from": "vendor/${os}-${arch}", "to": ".", "filter": ["**/*"] },
-      { "from": "THIRD-PARTY.md", "to": "THIRD-PARTY.md" }
+      {
+        "from": "..",
+        "to": "player",
+        "filter": [
+          "server.py",
+          "words.py",
+          "cards.py",
+          "languages.py",
+          "anki_link.py",
+          "player.html",
+          "LICENSE"
+        ]
+      },
+      {
+        "from": "vendor/${os}-${arch}",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "THIRD-PARTY.md",
+        "to": "THIRD-PARTY.md"
+      }
     ],
     "artifactName": "Learn-English-on-Movie-${version}-${os}-${arch}.${ext}",
     "mac": {
@@ -42,8 +74,17 @@
         "NSNetworkVolumesUsageDescription": "To show the videos you keep on this drive."
       }
     },
-    "dmg": { "sign": true },
-    "win": { "target": "nsis", "icon": "build/icon.png" },
-    "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false }
+    "dmg": {
+      "sign": true
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }
