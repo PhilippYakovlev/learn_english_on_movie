@@ -17,7 +17,7 @@ python_for() { # <target> <triple>
   rm -rf "vendor/$1/python" && mkdir -p "vendor/$1" && tar -xzf "$DL/$file" -C "vendor/$1"
   # parts of Python the player does not use
   ( cd "vendor/$1/python"
-    rm -rf include share tcl lib/{tcl*,tk*,itcl*,thread*,pkgconfig,libtcl*,libtk*} libs Scripts
+    rm -rf include share tcl lib/{tcl*,tk*,itcl*,thread[0-9]*,pkgconfig,libtcl*,libtk*} libs Scripts
     for lib in lib/python3.13 Lib; do [ -d $lib ] && ( cd $lib && rm -rf test idlelib tkinter turtledemo ensurepip site-packages/* lib2to3 pydoc_data turtle.py lib-dynload/_tkinter* ); done
     rm -f DLLs/{_tkinter,tcl,tk,_test}* bin/{idle*,pip*,pydoc*,2to3*,*-config}
     find . -name __pycache__ -prune -exec rm -rf {} + ) 2>/dev/null || true
