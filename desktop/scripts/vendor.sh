@@ -46,7 +46,9 @@ ffmpeg_win() { # ready LGPL build by BtbN, linked from ffmpeg.org
   local file=ffmpeg-n$FF-latest-win64-lgpl-shared-$FF.zip base=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
   curl -fsSL -o "$DL/$file" "$base/$file"
   curl -fsSL "$base/checksums.sha256" | grep " \*\{0,1\}$file\$" | sed "s# .*#  $DL/$file#" | check
-  rm -rf vendor/build/win "vendor/$1/bin" && mkdir -p vendor/build/win "vendor/$1/bin" && unzip -q "$DL/$file" -d vendor/build/win
+  rm -rf vendor/build/win "vendor/$1/bin" && mkdir -p vendor/build/win "vendor/$1/bin"
+  # Git Bash on Windows has no unzip, but the tar of Windows itself opens zip files
+  if command -v unzip >/dev/null; then unzip -q "$DL/$file" -d vendor/build/win; else "$SYSTEMROOT/System32/tar.exe" -xf "$DL/$file" -C vendor/build/win; fi
   cp vendor/build/win/*/bin/* "vendor/$1/bin/" && rm -f "vendor/$1/bin/ffplay.exe"
 }
 
