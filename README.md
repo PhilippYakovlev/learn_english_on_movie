@@ -1,142 +1,36 @@
-# Learn English with movies: click a subtitle word, get a translation and an Anki card
+# Learn English on Movie
 
-**Learn English on Movie** is a free video player for people who learn a language from films and TV series. It runs on your own computer and opens in the browser. Click any word in the subtitles, and the player pauses, shows the translation, and saves the word for Anki. Press Space, and it shows the translation of the whole phrase.
+**English** · [Русский](README.ru.md)
 
-English is only the default. You choose both languages: the one you are learning and the one to translate into. The list has 41 languages, including Spanish, German, French, Japanese, Chinese, Arabic and Russian.
+A free video player for learning a language from films and TV series. Click a word in the subtitles to see its translation. The film pauses, and the word is saved.
 
-![Player paused on an English subtitle with a translation card for "gave up", here into Russian](docs/word-translation.png)
+[![Watch the one-minute demo](docs/demo-en.jpg)](https://github.com/PhilippYakovlev/learn_english_on_movie/blob/main/docs/demo-en.mp4)
 
-## What it does
+**[▶ Watch the demo, 1 minute](https://github.com/PhilippYakovlev/learn_english_on_movie/blob/main/docs/demo-en.mp4)**
 
-| You do | The player does |
-|---|---|
-| Click a word in the subtitles | Pauses, shows the translation, dictionary meanings and transcription |
-| Drag across several words | Translates the whole expression, for example "gave up" |
-| Press Space | Pauses and shows the translation of the whole phrase |
-| Miss a word and pause late | Shows the previous line too, and its words are clickable |
-| Keep [Anki](#how-to-set-up-anki-flashcards) open | Adds every clicked word to Anki automatically, with a video frame and the audio of the phrase |
-| Open the ⚙ menu | Lets you choose the audio track, the subtitle track and the speed, from 0.5× to 2× |
-| Meet a word you saved before | Shows it in mint color in the subtitles, so you notice it in a new context |
-| Start a new episode | Offers a short optional review of your Anki cards first |
+The video shows the new desktop app with built-in flashcards. Its installers are not published yet. The version below runs in your browser.
 
-Words you have already saved are shown in mint color in the subtitles of any video, so you recognize them in a new context. In English, saving "make" also colors "makes".
+## How to start
 
-![Subtitles with saved words shown in mint color](docs/saved-words.png)
+1. Install Python 3.8 or newer and ffmpeg:
+   - **macOS:** `brew install ffmpeg python`
+   - **Windows:** `winget install ffmpeg` and `winget install Python.Python.3.13`
+   - **Linux:** `sudo apt install ffmpeg python3`
+2. Press **Code → Download ZIP** on this page and unpack the file.
+3. Open `start.command` on macOS and Linux or `start.bat` on Windows.
+4. Choose your languages and the folder with your videos.
 
-Every translated word is saved with the phrase it came from, its translation and the episode name. Clicking a word again does not create a duplicate. A word that is already in your Anki collection is not added twice.
+Tested on macOS with Chrome. Windows and Linux have not been tested yet.
 
-## How to choose languages
+## Good to know
 
-At the top of the start page, set **I'm learning** and **Translate into**. The player remembers the choice and uses it for everything:
+- **Languages:** 41, for both learning and translation.
+- **Videos:** MP4, MKV, M4V and MOV with text subtitles in the language you are learning, inside the file or in an `.srt` next to it.
+- **Anki:** if you use [Anki](https://apps.ankiweb.net), you can connect it in **My words → Connect Anki**, and saved words will go there.
+- **Privacy:** videos and saved words stay on your computer. Only the text you translate is sent to Google Translate or, as a backup, MyMemory.
 
-- **Audio:** it plays the track in the language you are learning. If there is none, it plays the first track.
-- **Subtitles:** it shows the track in the language you are learning. Videos without one are greyed out.
-- **Translation:** if the video also has subtitles in your language, the phrase is taken from them. Otherwise it is translated online.
-- **Anki:** each language you learn gets its own deck, for example "English from Movies" or "Spanish from Movies".
+## Support my experiments
 
-![Start page with a list of saved words and the two language menus](docs/my-words.png)
+If you like the player, you can [buy me a coffee](https://buymeacoffee.com/bodhiphilipp) ☕
 
-To use another track in one video, open the ⚙ menu in the player. The player remembers the choice for that video. If you pick subtitles in a different language, words are translated from that language. Switching the audio takes a few seconds, because the player makes a copy of the video with that track.
-
-Base forms of words, such as "tear" for "tore", are found for English only. In other languages the word is saved as it appears in the subtitles. The buttons and messages of the player are in English.
-
-## How to install
-
-You need Python 3.8 or newer and ffmpeg. For flashcards you also need [Anki](#how-to-set-up-anki-flashcards). There are no Python packages to install.
-
-1. Install Python and ffmpeg:
-   - **macOS** (with [Homebrew](https://brew.sh)): `brew install ffmpeg python`
-   - **Windows**: `winget install ffmpeg` and `winget install Python.Python.3.13`
-   - **Linux** (Debian, Ubuntu): `sudo apt install ffmpeg python3`
-2. Download this repository: **Code → Download ZIP**, then unpack it.
-3. Start the player:
-   - **macOS**: double-click `start.command`. If macOS blocks the downloaded file, allow it in System Settings → Privacy & Security.
-   - **Windows**: double-click `start.bat`
-   - **Linux**: run `./start.command`
-4. Choose your languages and your video folder on the page, then click an episode.
-
-The player has been tested on macOS with Chrome. Windows and Linux launchers are included but have not been tested yet.
-
-## How to set up Anki flashcards
-
-[Anki](https://apps.ankiweb.net) is a separate free program that shows you flashcards at the right time to remember them. The player does not include it, so install it first.
-
-1. Download Anki for your computer from [apps.ankiweb.net](https://apps.ankiweb.net), install it and open it once.
-2. In the player, open **My words** and press **Connect Anki**. This puts a small add-on from the `anki_addon` folder into Anki.
-3. Close Anki and open it again.
-4. Play an episode and click a word you don't know. Within a few seconds the card appears in the Anki deck "English from Movies".
-
-**What is on a card.** Front: the word, the phrase with that word in bold, the original audio of the phrase and a frame from the video. Back: the translation, other meanings, the translated phrase and the episode name.
-
-**How to review.** When you start a new episode, the player shows how many cards are due today. Press **Review in Anki** to review them or **Skip and watch** to skip. In Anki, recall the translation, press **Show Answer**, then choose how well you remembered it. You can also open the deck in Anki at any time.
-
-**If Anki is closed**, clicked words wait in the player and are added the next time Anki opens. On macOS the player starts Anki in the background when you open an episode or save a word.
-
-**Without the add-on**, open **My words**, press **Download for Anki** and open the downloaded `words.apkg` file in Anki.
-
-The connection has been tested with Anki 26.11 on macOS.
-
-## Which videos work
-
-- **Formats:** MP4, MKV, M4V and MOV, including files in subfolders. The browser must support the video codec; H.264 works.
-- **Subtitles in the language you are learning are required:** a text track inside the video, or an `.srt` file next to it, such as `Movie.en.srt` or `Movie.es.srt`. Picture-based subtitles do not work.
-- **Subtitles in your own language are optional.** Without them, phrases are translated online.
-
-The repository contains no films or subtitles. Use your own files.
-
-## Keyboard shortcuts
-
-| Key | Action |
-|---|---|
-| Space | Pause and translate the phrase, or continue |
-| ← → | Jump 2 seconds |
-| ↑ | Repeat the current line |
-| [ ] | Slower or faster |
-| F | Full screen |
-
-## Questions and answers
-
-### How do I turn movie subtitles into Anki flashcards?
-
-[Install Anki and connect it to the player](#how-to-set-up-anki-flashcards) once. After that, every subtitle word you click becomes an Anki card with the phrase, its audio and a video frame.
-
-### Can I learn a language other than English?
-
-Yes. Choose it in **I'm learning**. The video needs subtitles in that language. The player has been tested with English, German, Spanish and Japanese subtitles; other languages in the list use the same code but have not been tried one by one.
-
-### Do I need Anki to use the player?
-
-No. Watching, translation and the saved word list work without Anki. You need it only for flashcards and the review before an episode.
-
-### Where are my words stored?
-
-In an SQLite database on your computer: `data/words.db`, table `words`. Frames and audio clips are in `data/media`. The player does not upload them anywhere. If you use AnkiWeb sync, Anki syncs the cards like any others.
-
-### Does it work offline?
-
-Playback, subtitles and saved words work offline. Translating a new word needs the internet.
-
-### What is sent to the internet?
-
-Only the text you ask to translate: the word and the subtitle line. It goes to Google Translate through an unofficial address, which may stop working one day. MyMemory is the backup. Your videos stay on your computer, and other devices cannot open the player.
-
-### Does the player change my video files?
-
-No. It makes a temporary copy with one audio track in the `cache` folder and keeps the last three. You can delete `cache` at any time. Do not delete `data`: your words are there.
-
-## How it works
-
-| File | Purpose |
-|---|---|
-| `server.py` | Local web server: finds videos, reads subtitles with ffmpeg, translates words |
-| `languages.py` | Languages the player knows |
-| `words.py` | SQLite word list and Anki deck export |
-| `anki_link.py`, `anki_addon/` | Connection to Anki and the Anki add-on |
-| `player.html` | The player page |
-| `start.command`, `start.bat` | Launchers |
-
-To use another port or folder: `WORD_PLAYER_PORT=9000 python3 server.py --open /path/to/videos`
-
-## License
-
-[MIT](LICENSE). You may use, change and share the code if you keep the copyright notice.
+License: [MIT](LICENSE)
