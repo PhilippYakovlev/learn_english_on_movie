@@ -29,6 +29,10 @@ const fs = require('fs'), os = require('os'), path = require('path');
     await p.click('.empty button'); await p.waitForSelector('.pic img.in');
     return p.$$eval('.video b', x => x.map(y => y.textContent));
   });
+  await step('2-saved-folder', async () => {
+    await p.click('#keep'); await p.waitForSelector('.fav.open'); if (await p.isVisible('#keep')) throw Error('offered to save it twice');
+    return text('.fav.open button');
+  });
   await step('3-play', async () => {
     await p.click('.video'); await p.waitForFunction(() => document.querySelector('#v').currentTime > 1.6);
     await p.keyboard.press('Space'); await p.waitForTimeout(400);
