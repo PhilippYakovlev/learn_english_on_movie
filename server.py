@@ -84,6 +84,7 @@ man men|woman women|child children|foot feet|tooth teeth|mouse mice|wolf wolves|
             IRREGULAR.setdefault(form, base)
 
 lock = threading.Lock()
+settings_lock = threading.Lock()
 jobs = {}      # id -> "working" | "ready" | error text
 percent = {}   # id -> how much of the video is prepared
 library = {}   # id -> video description
@@ -134,6 +135,32 @@ def pair():
 def library_folder():
     folder = settings().get("folder")
     return Path(folder) if folder and Path(folder).is_dir() else None
+
+
+def same_folder(a, b):
+    try:
+        return a == b or os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def favorites():
+    """The folders saved by the person. One on a disconnected drive stays in the list."""
+    now, saved = library_folder(), settings().get("favorites", [])
+    return [{"path": f, "name": Path(f).name or f, "parent": Path(f).parent.name, "found": Path(f).is_dir(),
+             "open": bool(now) and same_folder(f, str(now))} for f in saved]
+
+
+def set_favorite(path, on):
+    with settings_lock:
+        saved = settings().get("favorites", [])
+        if not on:
+            saved = [f for f in saved if f != path]
+        else:
+            path = browse(path)["path"]
+            if not any(same_folder(f, path) for f in saved):
+                saved.append(path)
+        save_settings(favorites=saved)
 
 
 def find_videos(folder):
@@ -704,6 +731,9 @@ class Handler(BaseHTTPRequestHandler):
                 save_settings(source=data["source"], target=data["target"])
                 anki.due = None
                 return self.send({"ok": True})
+            if self.path == "/api/favorites":
+                set_favorite(str(data["path"]), bool(data["on"]))
+                return self.send({"ok": True})
             if self.path != "/api/folder":
                 return self.send({"error": "Not found"}, code=404)
             folder = browse(data["path"])["path"]
@@ -728,7 +758,7 @@ class Handler(BaseHTTPRequestHandler):
                 folder = library_folder()
                 ready = bool(tool("ffmpeg") and tool("ffprobe"))
                 items, complete = scan() if ready and folder else ([], True)
-                return self.send({"folder": str(folder or ""), "source": source, "target": target, "chosen": "target" in settings(),
+                return self.send({"folder": str(folder or ""), "favorites": favorites(), "source": source, "target": target, "chosen": "target" in settings(),
                                   "languages": [{"code": c, "name": v[0]} for c, v in sorted(languages.LANGUAGES.items(), key=lambda x: x[1][0])],
                                   "ffmpeg": ready, "limit": not complete,
                                   "items": [{"id": i["id"], "title": i["title"], "folder": i["folder"], "subs": bool(source_subs(i, source))} for i in items]})

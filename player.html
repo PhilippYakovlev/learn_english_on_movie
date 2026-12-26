@@ -25,6 +25,10 @@
   .act:hover { border-color: #85878d; }
   .act.go { background: #f0c36a; border-color: #f0c36a; color: #16130c; font-weight: 600; } .act.go:hover { background: #f7d28a; }
   #offer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 6px 0 14px; padding: 14px 18px; background: #17181b; border-radius: 14px; } #offer span { flex: 1; min-width: 240px; }
+  #folders { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; } #folders h2 { margin: 0 8px 0 0; font-size: 16px; font-weight: 600; }
+  .fav { display: flex; max-width: 100%; background: #17181b; border-radius: 10px; } .fav:hover { background: #212327; } .fav.open { background: #2b2d32; box-shadow: inset 0 0 0 1px #f0c36a; }
+  .fav button { padding: 8px 4px 8px 14px; border-radius: 10px; text-align: left; overflow-wrap: anywhere; } .fav button + button { padding: 8px 12px 8px 8px; color: #9b9a95; } .fav button + button:hover { color: #ff9b8a; }
+  .fav button:disabled { color: #8a8982; cursor: default; }
   #where { display: flex; gap: 14px; align-items: center; margin: 10px 0 18px; }
   #where span { color: #9b9a95; overflow-wrap: anywhere; flex: 1; }
   #items { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 24px 18px; }
@@ -122,7 +126,8 @@
   <header id="head"><nav id="tabs" role="tablist"><button role="tab" data-tab="videos">Videos</button><button role="tab" data-tab="words">Words</button><button role="tab" data-tab="cards">Cards<span id="due" hidden></span></button></nav>
     <div id="langs"><select id="source" aria-label="I'm learning" title="I'm learning"></select>→<select id="target" aria-label="Translate into" title="Translate into"></select></div><span id="langerr" role="alert"></span></header>
   <div id="offer" hidden><span></span><button class="act go" id="takewords">Copy them here</button><button class="act" id="nowords">No, thanks</button></div>
-  <div id="where" hidden><span id="folder"></span><button class="act" id="change">Change folder</button></div>
+  <div id="folders" hidden></div>
+  <div id="where" hidden><span id="folder"></span><button class="act" id="keep">☆ Add to my folders</button><button class="act" id="change">Change folder</button></div>
   <div id="items"></div>
   <div id="words" hidden><div class="top"><p id="wordsinfo"></p><button class="act" id="connect">Connect Anki</button><a class="act" id="anki" href="/words.apkg" download="words.apkg">Export for Anki</a></div><div id="wordlist"></div></div>
   <div id="deck" class="empty" hidden></div>
@@ -176,6 +181,7 @@ async function showList() {
 }
 function show(part) {
   for (const x of ['items', 'where', 'words', 'pick', 'deck']) $(x).hidden = x !== part && !(part === 'items' && x === 'where');
+  if (part !== 'items') $('folders').hidden = true;
   for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === tab);
 }
 async function showTab(name) {
@@ -186,12 +192,15 @@ $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) showTab(
 function empty(box, head, text, ...more) { const e = el('div', 'empty'); e.append(el('h2', '', head), el('p', '', text), ...more); box.replaceChildren(e); }
 const action = (text, onclick, cls = 'act go') => { const b = el('button', cls, text); b.onclick = onclick; return b; };
 
+let listN = 0;
 async function loadList() {
-  const box = $('items'); show('items'); $('where').hidden = true; box.textContent = 'Looking for videos…';
+  const box = $('items'), mine = ++listN; show('items'); $('where').hidden = true; box.textContent = 'Looking for videos…';
   let lib;
-  try { lib = await get('/api/library'); } catch (e) { box.textContent = e.message; return; }
+  try { lib = await get('/api/library'); } catch (e) { if (mine === listN) box.textContent = e.message; return; }
+  if (mine !== listN) return;
   if (await setLanguages(lib)) return loadList();
-  if (tab !== 'videos' || id) return;
+  if (mine !== listN || tab !== 'videos' || id) return;
+  showFolders(lib);
   $('where').hidden = !lib.folder; $('folder').textContent = lib.folder;
   if (!lib.ffmpeg) {
     box.textContent = 'The player needs ffmpeg, a free program, to read videos. ';
@@ -212,6 +221,28 @@ async function loadList() {
   }
   if (lib.limit) box.append(el('p', '', 'This folder is very large, so not all videos are shown. Choose a smaller one.'));
 }
+
+// Folders the person saved: one click opens a folder
+function showFolders(lib) {
+  const all = lib.favorites, twice = f => all.some(x => x !== f && x.name === f.name);
+  $('folders').hidden = !lib.folder && !all.length; $('keep').hidden = all.some(f => f.open);
+  $('folders').replaceChildren(el('h2', '', 'My folders'), ...all.map(f => {
+    const chip = el('span', 'fav' + (f.open ? ' open' : '')), name = (twice(f) && f.parent ? f.parent + ' / ' : '') + f.name;
+    const go = action(name, () => openFolder(f.path), ''), off = action('×', () => favorite(f.path, false), '');
+    go.title = f.found ? f.path : 'Not found now: ' + f.path; go.disabled = !f.found; if (f.open) go.setAttribute('aria-current', 'true');
+    off.title = 'Remove from my folders. The files stay where they are'; off.setAttribute('aria-label', 'Remove ' + name + ' from my folders');
+    chip.append(go, off); return chip;
+  }), action('+ Add a folder', () => chooseFolder(true), 'act'));
+}
+async function openFolder(path, add = false) {
+  $('langerr').textContent = '';
+  try { if (add) await post('/api/favorites', { path, on: true }); await post('/api/folder', { path }); } catch (e) { $('langerr').textContent = e.message; }
+  return loadList();
+}
+async function favorite(path, on) {
+  try { await post('/api/favorites', { path, on }); showFolders(await get('/api/library')); } catch (e) { $('langerr').textContent = e.message; }
+}
+$('keep').onclick = () => favorite($('folder').textContent, true);
 
 // Languages: the choice is kept on the server. On the first start we suggest the browser's language
 async function setLanguages(lib) {
@@ -356,15 +387,17 @@ async function browse(path) {
 }
 $('go').onsubmit = e => { e.preventDefault(); browse($('path').value.trim()); };
 // The app has the system's own folder window
-async function chooseFolder() {
+let adding = false;
+async function chooseFolder(add) {
+  adding = add === true; // a click handler passes its event here
   if (!window.app) return browse('');
   const path = await window.app.pickFolder(); if (!path) return;
-  try { await post('/api/folder', { path }); } catch (e) { $('langerr').textContent = e.message; }
-  loadList();
+  openFolder(path, adding);
 }
 $('change').onclick = chooseFolder; $('cancel').onclick = loadList;
 $('choose').onclick = async () => {
   try {
+    if (adding) await post('/api/favorites', { path: here, on: true });
     await get('/api/folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: here }) });
     loadList();
   } catch (e) { $('err').textContent = e.message; }
