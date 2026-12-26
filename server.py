@@ -19,6 +19,7 @@ import ssl
 import string
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -84,6 +85,7 @@ man men|woman women|child children|foot feet|tooth teeth|mouse mice|wolf wolves|
 
 lock = threading.Lock()
 jobs = {}      # id -> "working" | "ready" | error text
+percent = {}   # id -> how much of the video is prepared
 library = {}   # id -> video description
 probed = {}    # id -> tracks of the file
 
@@ -93,9 +95,12 @@ probed = {}    # id -> tracks of the file
 def probe(path):
     out = subprocess.run(
         [tool("ffprobe"), "-v", "error", "-show_entries",
-         "stream=index,codec_type,codec_name:stream_tags=language,title,handler_name", "-of", "json", str(path)],
+         "format=duration:stream=index,codec_type,codec_name,channels:stream_tags=language,title,handler_name", "-of", "json", str(path)],
         capture_output=True, check=True).stdout
-    return json.loads(out)["streams"]
+    data = json.loads(out)
+    for t in data["streams"]:
+        t["length"] = float(data.get("format", {}).get("duration") or 0)
+    return data["streams"]
 
 
 def tracks(streams, kind):
@@ -333,15 +338,27 @@ def prepare(item, source, chosen):
     cmd = [tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", str(item["path"]), "-map", f"0:{item['video']['index']}"]
     if audio:
         cmd += ["-map", f"0:{audio['index']}"]
-    cmd += ["-c:v", "copy", "-c:a", "copy" if (audio or {}).get("codec_name") == "aac" else "aac"]
+    cmd += ["-c:v", "copy"]
+    if (audio or {}).get("codec_name") == "aac":
+        cmd += ["-c:a", "copy"]
+    elif audio:
+        # surround sound becomes stereo: with the fast coder a long film takes a minute instead of five
+        cmd += ["-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k"] + (["-ac", "2"] if audio.get("channels", 2) > 2 else [])
     if item["video"]["codec_name"] == "hevc":
         cmd += ["-tag:v", "hvc1"]
-    cmd += ["-map_chapters", "-1", "-f", "mp4", str(part)]
+    cmd += ["-map_chapters", "-1", "-progress", "pipe:1", "-f", "mp4", str(part)]
     try:
-        res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
-        if res.returncode:
+        with tempfile.TemporaryFile() as errors:  # a damaged file can give more errors than a pipe holds
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors, encoding="utf-8", errors="replace") as run:
+                for line in run.stdout:
+                    m = re.match(r"out_time_us=(\d+)", line)
+                    if m and item["video"]["length"]:
+                        percent[key] = min(99, int(int(m[1]) / 1e4 / item["video"]["length"]))
+            errors.seek(0)
+            message = errors.read().decode("utf-8", "replace").strip()[-300:]
+        if run.returncode:
             part.unlink(missing_ok=True)
-            jobs[key] = "Could not prepare the video: " + res.stderr.strip()[-300:]
+            jobs[key] = "Could not prepare the video: " + message
             return
         part.replace(out)
         old = sorted(CACHE.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -364,8 +381,9 @@ def start_prepare(item, source, audio=None):
             jobs[key] = "ready"
         elif jobs.get(key) != "working":
             jobs[key] = "working"
+            percent[key] = 0
             threading.Thread(target=prepare, args=(item, source, audio), daemon=True).start()
-        return jobs[key]
+        return {"state": jobs[key], "percent": percent.get(key, 0)}
 
 
 def read_subs(item, source):
@@ -744,7 +762,7 @@ class Handler(BaseHTTPRequestHandler):
             if item and url.path == "/api/prepare":
                 if q.get("anki") and anki.status()["connected"] and not anki.status()["running"]:
                     anki.launch(front=False)
-                return self.send({"state": start_prepare(item, source, q.get("audio"))})
+                return self.send(start_prepare(item, source, q.get("audio")))
             if item and url.path == "/api/thumb":
                 return self.send(thumbnail(item), "image/jpeg")
             if item and url.path == "/api/title":
