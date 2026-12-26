@@ -1,7 +1,7 @@
 {
   "name": "learn-english-on-movie",
   "productName": "Learn English on Movie",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Video player for learning a language: click a subtitle word to translate it and get a flashcard",
   "author": "PhilippYakovlev",
   "license": "MIT",
